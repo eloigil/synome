@@ -1,7 +1,9 @@
-// 3D body pane: loads the atlas chunks into three.js, orbit, click to select, show/hide by system.
+// 3D body pane: loads the atlas chunks into three.js, orbit, click to select, show/hide by system,
+// and highlights every mesh that shows the selected graph node.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { selection, select } from './selection.js';
+import { el, fetchOk, getJson } from './util.js';
 
 const COLORS = {
   skeletal: 0xe9e2cf, muscular: 0xb4544c, arterial: 0xd23a32, venous: 0x3d66b0, cardiac: 0xa3263a,
@@ -30,6 +32,8 @@ export async function showBody(container, systemsList, base = '/models/male/') {
   for (const [system, color] of Object.entries(COLORS)) materials[system] = new THREE.MeshLambertMaterial({ color });
   const fallback = new THREE.MeshLambertMaterial({ color: 0x999999 });
   const highlight = new THREE.MeshLambertMaterial({ color: 0xffe14d, emissive: 0x806000 });
+  // Drawn over everything, so a selected organ shows through the skin and muscles in front of it.
+  const xray = new THREE.MeshBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
 
   // The atlas is already metres and Y-up (converted from BodyParts3D's millimetres, Z-up).
   // ponytail: one draw call per part (~2,234); fine with render-on-demand, use BatchedMesh if frame times suffer.
@@ -88,40 +92,74 @@ export async function showBody(container, systemsList, base = '/models/male/') {
     const r = renderer.domElement.getBoundingClientRect();
     raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
     const hit = raycaster.intersectObjects([...meshes.values()].filter((m) => m.visible), false)[0];
-    select(hit ? hit.object.userData.part.id : null);
+    if (!hit) return select(null, 'body');
+    // A mesh stands for its Structure node in the graph.
+    getJson(`/api/part/${encodeURIComponent(hit.object.userData.part.id)}`)
+      .then((part) => select(part.structure.id, 'body'), (err) => console.warn(err.message));
   });
 
-  let selected = null;
-  selection.addEventListener('change', ({ detail }) => {
-    if (selected) selected.material = materials[selected.userData.part.system] ?? fallback;
-    selected = meshes.get(detail.meshId) ?? null;
-    if (selected) selected.material = highlight;
+  let selected = [], overlays = [], request = 0;
+  const clear = () => {
+    for (const m of selected) m.material = materials[m.userData.part.system] ?? fallback;
+    for (const o of overlays) scene.remove(o);
+    selected = []; overlays = [];
+  };
+  // Also run once the body has loaded, for a selection made (by search or graph) while it was loading.
+  async function show(id, source) {
+    const mine = ++request;
+    let ids = [];
+    if (id) {
+      try { ids = (await getJson(`/api/meshes?id=${encodeURIComponent(id)}`)).meshes; }
+      catch (err) { console.warn(err.message); }
+    }
+    if (mine !== request) return;
+    clear();
+    selected = ids.map((i) => meshes.get(i)).filter(Boolean);
+    if (!selected.length) return render();
+    const focus = new THREE.Box3();
+    for (const m of selected) {
+      m.material = highlight;
+      // Un-hide the systems of selected parts, otherwise the selection would be invisible.
+      if (!m.visible) toggles.get(m.userData.part.system)?.click();
+      const o = new THREE.Mesh(m.geometry, xray);
+      o.matrixAutoUpdate = false;
+      o.matrix.copy(m.matrix);
+      o.renderOrder = 10;
+      scene.add(o);
+      overlays.push(o);
+      focus.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrix));
+    }
+    // Frame what was picked elsewhere (graph, search); a click in 3D keeps the user's view.
+    if (source !== 'body') {
+      const sphere = focus.getBoundingSphere(new THREE.Sphere());
+      const dist = Math.max(sphere.radius, 0.04) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.8;
+      const dir = camera.position.clone().sub(controls.target).normalize();
+      controls.target.copy(sphere.center);
+      camera.position.copy(sphere.center).addScaledVector(dir, dist);
+      controls.update();
+    }
     render();
-  });
+  }
+  selection.addEventListener('change', ({ detail: { id, source } }) => show(id, source));
 
   // Show/hide by system, so inner parts can be reached (e.g. turn skin and muscles off).
-  const counts = {};
+  const counts = {}, toggles = new Map();
   for (const p of atlas.parts) counts[p.system] = (counts[p.system] ?? 0) + 1;
   for (const system of Object.keys(counts).sort()) {
-    const label = document.createElement('label');
-    const toggle = document.createElement('input');
+    const label = el('label');
+    const toggle = el('input');
     toggle.type = 'checkbox';
     toggle.checked = true;
+    toggles.set(system, toggle);
     toggle.addEventListener('change', () => {
       for (const m of meshes.values()) if (m.userData.part.system === system) m.visible = toggle.checked;
       render();
     });
-    const swatch = document.createElement('span');
-    swatch.className = 'swatch';
+    const swatch = el('span', null, 'swatch');
     swatch.style.background = '#' + (COLORS[system] ?? 0x999999).toString(16).padStart(6, '0');
     label.append(toggle, swatch, `${system} (${counts[system]})`);
     systemsList.append(label);
   }
   render();
-}
-
-async function fetchOk(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`Could not load ${url} (${r.status})`);
-  return r;
+  if (selection.id) show(selection.id, 'load');
 }

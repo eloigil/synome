@@ -1,9 +1,10 @@
-// Shared selection state. Any pane calls select(); any pane listens for 'change'.
+// Shared selection state: one graph node (its Relate element id) or null. Any pane calls select();
+// any pane listens for 'change'. `source` names the pane that selected, so it can skip echoing itself.
 export const selection = new EventTarget();
-selection.meshId = null;
+selection.id = null;
 
-export function select(meshId) {
-  if (meshId === selection.meshId) return;
-  selection.meshId = meshId;
-  selection.dispatchEvent(new CustomEvent('change', { detail: { meshId } }));
+export function select(id, source = null) {
+  if (id === selection.id) return;
+  selection.id = id;
+  selection.dispatchEvent(new CustomEvent('change', { detail: { id, source } }));
 }

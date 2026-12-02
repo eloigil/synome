@@ -1,15 +1,11 @@
-// Page wiring: first-run profile form, then the 3D body and the details panel.
-import { selection } from './selection.js';
+// Page wiring: first-run profile form, then the 3D body, the graph pane, search and the query console.
+import { select } from './selection.js';
 import { showBody } from './body.js';
+import { showGraph } from './graph.js';
+import { setupConsole } from './console.js';
+import { el, getJson as api } from './util.js';
 
 const $ = (id) => document.getElementById(id);
-
-async function api(url, options) {
-  const r = await fetch(url, options);
-  const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error ?? `Request failed (${r.status})`);
-  return body;
-}
 
 function askProfile() {
   const dialog = $('first-run');
@@ -42,52 +38,68 @@ function askProfile() {
   });
 }
 
-function el(tag, text, className) {
-  const e = document.createElement(tag);
-  if (text != null) e.textContent = text;
-  if (className) e.className = className;
-  return e;
+// Search: top matches from the fulltext index as you type; Enter or a click selects one.
+function setupSearch(input, list) {
+  let results = [], active = -1, timer = 0, request = 0;
+  const show = () => {
+    list.replaceChildren(...results.map((r, i) => {
+      const li = el('li', r.name + ' ');
+      li.id = `search-${i}`;
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(i === active));
+      li.append(el('span', r.labels.join(', '), 'muted'));
+      li.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the box
+      li.addEventListener('click', () => pick(i));
+      return li;
+    }));
+    list.hidden = !results.length && !input.value.trim();
+    if (!results.length && input.value.trim()) list.replaceChildren(el('li', 'No matches', 'muted'));
+    input.setAttribute('aria-expanded', String(!list.hidden));
+    if (active >= 0) input.setAttribute('aria-activedescendant', `search-${active}`); else input.removeAttribute('aria-activedescendant');
+  };
+  const pick = (i) => {
+    if (!results[i]) return;
+    select(results[i].id, 'search');
+    input.value = results[i].name;
+    results = []; active = -1; list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++request;
+      const q = input.value.trim();
+      if (!q) { results = []; active = -1; return show(); }
+      try {
+        const body = await api(`/api/search?q=${encodeURIComponent(q.slice(0, 200))}`);
+        if (mine !== request) return;
+        results = body.results; active = results.length ? 0 : -1;
+        show();
+      } catch (err) { console.warn(err.message); }
+    }, 120);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (results.length) active = (active + (e.key === 'ArrowDown' ? 1 : results.length - 1)) % results.length;
+      show();
+    } else if (e.key === 'Enter') { e.preventDefault(); pick(active); }
+    else if (e.key === 'Escape') { results = []; list.hidden = true; input.setAttribute('aria-expanded', 'false'); }
+  });
+  input.addEventListener('blur', () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); });
 }
-
-function list(title, items) {
-  const frag = document.createDocumentFragment();
-  frag.append(el('h3', `${title} (${items.length})`));
-  if (!items.length) return frag.append(el('p', 'None', 'muted')), frag;
-  const ul = el('ul');
-  for (const s of items) {
-    const li = el('li', s.name + ' ');
-    li.append(el('span', s.fma, 'muted'));
-    ul.append(li);
-  }
-  frag.append(ul);
-  return frag;
-}
-
-// Details pane: shows the graph node behind the selected mesh.
-let lastRequest = 0;
-selection.addEventListener('change', async ({ detail: { meshId } }) => {
-  const pane = $('details');
-  if (!meshId) return pane.replaceChildren(el('p', 'Nothing selected.', 'muted'));
-  const request = ++lastRequest;
-  pane.replaceChildren(el('p', 'Loading…', 'muted'));
-  try {
-    const { mesh, structure, parents, children } = await api(`/api/part/${encodeURIComponent(meshId)}`);
-    if (request !== lastRequest) return;
-    const dl = el('dl');
-    const idLabel = structure.fma.startsWith('FMA') ? 'FMA id' : structure.fma.startsWith('UBERON') ? 'UBERON id' : 'Part id';
-    for (const [k, v] of [[idLabel, structure.fma], ['Concept', structure.name], ['System', mesh.system], ['Mesh id', mesh.id]]) dl.append(el('dt', k), el('dd', v));
-    if (mesh.shared) dl.append(el('dt', 'Model'), el('dd', 'Shared model (male-derived part, fitted to this body)', 'shared'));
-    pane.replaceChildren(el('h2', mesh.name), dl, list('Belongs to', parents), list('Contains', children));
-  } catch (err) {
-    if (request === lastRequest) pane.replaceChildren(el('p', err.message));
-  }
-});
 
 try {
   const { profile } = await api('/api/profile');
   const me = profile ?? await askProfile();
   $('who').textContent = `${me.sex}, born ${me.birthDate}`;
   $('note').hidden = me.sex !== 'female';
+  showGraph($('graph'), $('legend'), $('details'));
+  setupSearch($('search'), $('search-results'));
+  const openConsole = setupConsole($('console'));
+  $('open-console').addEventListener('click', openConsole);
+  $('open-console').hidden = false;
+  $('search').disabled = false;
   await showBody($('view'), $('systems'), `/models/${me.sex}/`);
   $('status').remove();
 } catch (err) {

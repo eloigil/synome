@@ -6,7 +6,8 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { openStore, buildStore, getPart, validateProfile, hierarchy, readAtlas } from '../store.js';
+import { openStore, buildStore, getPart, validateProfile, hierarchy, readAtlas, getNode, coveredMeshes, search, searchQuery, schema, consoleQuery, capRows, columnOrder, plain, CONSOLE_ROWS } from '../store.js';
+import { EXAMPLES } from '../public/console.js';
 import { createServer, safePath } from '../server.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'synome-test-'));
@@ -259,4 +260,369 @@ test('a second start exits with one plain line when the port is taken', async (t
   const r = await start({ SYNOME_STORE: path.join(tmp, 'port', 'synome.rl'), PORT: String(port) });
   assert.equal(r.code, 1, 'exit code (null means it hung and was killed after 15 s)');
   assert.equal(r.err.trim(), `Port ${port} is in use: Synome is already running at http://127.0.0.1:${port}, or another program uses that port.`);
+});
+
+// ---------- graph browsing, search, read-only console ----------
+const stores = {};
+function store(sex) {
+  if (!stores[sex]) {
+    const db = openStore(path.join(tmp, `browse-${sex}.rl`));
+    const conn = db.connect();
+    buildStore(conn, { sex, birthDate: '1980-05-01' });
+    stores[sex] = { db, conn, console: db.connect() };
+  }
+  return stores[sex];
+}
+const idOf = (conn, name) => conn.query('MATCH (s:Structure {name: $name}) RETURN elementId(s) AS id', { name }).rows[0]?.id;
+
+test('neighbourhood of a known node, capped per relationship group', () => {
+  const { conn } = store('male');
+  const stomach = getNode(conn, idOf(conn, 'stomach'));
+  assert.equal(stomach.node.properties.fma, 'FMA7148');
+  assert.deepEqual(stomach.node.labels, ['Structure']);
+  const g = Object.fromEntries(stomach.groups.map((x) => [`${x.type}:${x.out}`, x]));
+  assert.deepEqual(g['WITHIN:true'].nodes.map((n) => n.name), ['organ with organ cavity', 'upper gastrointestinal tract']);
+  assert.deepEqual(g['DEPICTS:false'].nodes.map((n) => [n.name, n.labels]), [['Stomach', ['Mesh']]]);
+  assert.deepEqual(stomach.meshes, { count: 1, shared: 0 });
+  // A hub: 77 children, 12 returned by default, all of them on request.
+  const hub = idOf(conn, 'systemic arterial tree');
+  const contains = getNode(conn, hub).groups.find((x) => x.type === 'WITHIN' && !x.out);
+  assert.equal(contains.total, 77);
+  assert.equal(contains.nodes.length, 12);
+  const all = getNode(conn, hub, { limit: 500, only: { type: 'WITHIN', out: false } });
+  assert.equal(all.groups.length, 1);
+  assert.equal(all.groups[0].nodes.length, 77);
+  assert.equal(getNode(conn, '4:rl-id:n999999999'), null);
+  // A mesh node shows itself in 3D; the profile has no mesh.
+  const mesh = g['DEPICTS:false'].nodes[0].id;
+  assert.deepEqual(coveredMeshes(conn, mesh), [{ id: 'FJ2564', shared: false }]);
+  const profile = conn.query('MATCH (p:Profile) RETURN elementId(p) AS id').rows[0].id;
+  assert.deepEqual(coveredMeshes(conn, profile), []);
+  assert.equal(getNode(conn, profile).node.properties.birthDate, '1980-05-01');
+});
+
+test('a concept covers every mesh at or below it', () => {
+  const { conn } = store('male');
+  const lung = coveredMeshes(conn, idOf(conn, 'left lung'));
+  assert.equal(lung.length, 124);
+  assert.equal(new Set(lung.map((m) => m.id)).size, 124);
+  assert.equal(coveredMeshes(conn, idOf(conn, 'anatomical entity')).length, 2234);
+});
+
+test('female: a multi-mesh concept and shared-model counts', () => {
+  const { conn } = store('female');
+  const uterus = getNode(conn, idOf(conn, 'uterus'));
+  assert.ok(uterus.meshes.count > 1, `uterus covers ${uterus.meshes.count} meshes`);
+  assert.equal(uterus.meshes.shared, 0);
+  const humerus = conn.query("MATCH (m:Mesh {id: 'FJ3262'})-[:DEPICTS]->(s) RETURN elementId(s) AS id").rows[0].id;
+  const h = getNode(conn, humerus);
+  assert.ok(h.meshes.shared > 0 && h.meshes.shared === h.meshes.count, JSON.stringify(h.meshes));
+  assert.ok(search(conn, 'uterus').some((r) => r.name === 'uterus'));
+  assert.equal(search(store('male').conn, 'uterus').filter((r) => r.name === 'uterus').length, 0);
+});
+
+test('search: hits, misses and hostile input', () => {
+  const { conn } = store('male');
+  const hits = search(conn, 'stomach');
+  assert.deepEqual(hits.slice(0, 2).map((r) => [r.name, r.labels[0]]), [['stomach', 'Structure'], ['Stomach', 'Mesh']]);
+  assert.equal(hits[0].id, idOf(conn, 'stomach'));
+  assert.ok(search(conn, 'Left LUNG').some((r) => r.name === 'left lung'));
+  assert.ok(search(conn, 'stom').some((r) => r.name === 'stomach'), 'prefix match');
+  assert.deepEqual(search(conn, 'zzqqxx'), []);
+  assert.equal(searchQuery('heart "valve" AND x~ y^2 z* \\'), 'heart* AND valve* AND and* AND x* AND y* AND 2* AND z*');
+  for (const q of ['"', '*', '~', '?', '^', 'AND', 'OR NOT', '&&', '||', '\\', '\\"', '(', ')', ':', 'name:stomach', '-', '+', '!', '', '   ',
+    'x'.repeat(200), 'a '.repeat(100), "'; MATCH (n) DETACH DELETE n //", 'é', '🫀']) {
+    assert.ok(Array.isArray(search(conn, q)), JSON.stringify(q));
+  }
+  // Operators are plain words: "name:stomach" looks for both words, not a field search.
+  assert.equal(searchQuery('name:stomach'), 'name* AND stomach*');
+  assert.equal(conn.query('MATCH (n) RETURN count(n) AS n').rows[0].n, 3432 + 2234 + 1);
+});
+
+test('schema summary', () => {
+  const s = schema(store('male').conn);
+  assert.deepEqual(s.labels.map((l) => [l.label, l.count]), [['Mesh', 2234], ['Profile', 1], ['Structure', 3432]]);
+  assert.deepEqual(s.labels.find((l) => l.label === 'Structure').properties, ['fma', 'name']);
+  assert.deepEqual(s.relationships, [{ type: 'DEPICTS', count: 2234 }, { type: 'WITHIN', count: 5711 }]);
+});
+
+// Everything a write could change: counts, property keys and values, labels, indexes, constraints.
+function fingerprint(conn) {
+  const q = (c) => JSON.stringify(conn.query(c).rows);
+  return [
+    q('MATCH (n) RETURN count(n) AS n, sum(size(keys(n))) AS k, sum(size(labels(n))) AS l'),
+    q('MATCH ()-[r]->() RETURN type(r) AS t, count(r) AS n, sum(size(keys(r))) AS k ORDER BY t'),
+    q("MATCH (s:Structure) WHERE s.name IN ['stomach', 'heart'] RETURN s.name AS n, s.fma AS f ORDER BY n"),
+    q('SHOW INDEXES YIELD name, type, labelsOrTypes, properties RETURN name, type, labelsOrTypes, properties ORDER BY name'),
+    q('SHOW CONSTRAINTS YIELD name RETURN name ORDER BY name'),
+    q('CALL db.labels() YIELD label RETURN label ORDER BY label'),
+  ].join('\n');
+}
+
+test('console runs reads and serialises values', async () => {
+  const s = store('male');
+  const r = await consoleQuery(s.console, "MATCH p = (m:Mesh {id: 'FJ2564'})-[:DEPICTS]->(st) MATCH (pr:Profile) RETURN m, st.name AS name, p, pr.birthDate AS born, 9007199254740993 AS big");
+  assert.deepEqual(r.columns, ['m', 'name', 'p', 'born', 'big']);
+  assert.equal(r.rowCount, 1);
+  assert.equal(r.truncated, false);
+  assert.ok(Number.isInteger(r.ms));
+  const [m, name, p, born, big] = r.rows[0];
+  assert.equal(m.kind, 'node');
+  assert.equal(m.properties.id, 'FJ2564');
+  assert.equal(name, 'stomach');
+  assert.deepEqual(p.map((x) => x.kind), ['node', 'relationship', 'node']);
+  assert.equal(p[1].type, 'DEPICTS');
+  assert.equal(born, '1980-05-01');
+  assert.equal(big, '9007199254740993');
+  assert.match(plain(s.conn.query('RETURN datetime({year: 2020, month: 1, day: 2, hour: 3, minute: 4, second: 5}) AS d').rows[0].d), /^2020-01-02T03:04:05Z$/);
+  // EXPLAIN and PROFILE of a read run; the procedures behind the schema panel are reads.
+  assert.equal((await consoleQuery(s.console, 'PROFILE MATCH (n:Profile) RETURN count(n) AS n')).rows[0][0], 1);
+  assert.ok((await consoleQuery(s.console, 'CALL db.schema.nodeTypeProperties()')).rowCount > 0);
+});
+
+test('console caps rows and stops runaway queries', async () => {
+  const s = store('male');
+  const r = await consoleQuery(s.console, 'UNWIND range(1, 1200) AS x RETURN x');
+  assert.equal(r.rowCount, CONSOLE_ROWS);
+  assert.equal(r.rows.length, CONSOLE_ROWS);
+  assert.equal(r.truncated, true);
+  assert.deepEqual(r.rows.slice(0, 3), [[1], [2], [3]]);
+  const small = await consoleQuery(s.console, 'UNWIND range(1, 500) AS x RETURN x');
+  assert.equal(small.rowCount, 500);
+  assert.equal(small.truncated, false);
+  await assert.rejects(consoleQuery(s.console, 'UNWIND range(1, 2000000000) AS x RETURN count(x) AS n', 200),
+    { status: 400, code: 'Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration', message: /^The query was stopped after about \d+\.\d s \(limit 0\.2 s\)/ });
+  // The connection is clean afterwards (no transaction left open), and the app's own connection still writes.
+  assert.equal((await consoleQuery(s.console, 'RETURN 1 AS x')).rows[0][0], 1);
+});
+
+test('row cap runs inside the engine where the query can be wrapped', async () => {
+  const s = store('male');
+  assert.match(capRows(s.conn, 'MATCH (s:Structure) RETURN s'), /^CALL \{\nMATCH \(s:Structure\) RETURN s\n\} RETURN \* LIMIT 501$/);
+  // Not wrappable: run as typed, cut afterwards.
+  for (const q of ['SHOW INDEXES', 'CALL db.labels()', 'MATCH (s:Structure) RETURN s.name ORDER BY s.name', 'RETURN 1;']) assert.equal(capRows(s.conn, q), null, q);
+  // Wrapped results keep the user's column order, row order, own LIMIT and UNION.
+  const ordered = await consoleQuery(s.console, 'MATCH (s:Structure) RETURN s.name AS z, s.fma AS a, s ORDER BY z DESC LIMIT 3');
+  assert.deepEqual(ordered.columns, ['z', 'a', 's']);
+  assert.equal(ordered.rowCount, 3);
+  assert.equal(ordered.rows[0][0], 'zygomatic bone');
+  assert.equal(ordered.rows[0][2].kind, 'node');
+  assert.deepEqual(columnOrder('MATCH (n) RETURN DISTINCT n, labels(n) AS l, n.x AS b', ['b', 'l', 'n']), ['n', 'l', 'b']);
+  const union = await consoleQuery(s.console, 'MATCH (s:Structure) RETURN s.name AS n UNION MATCH (m:Mesh) RETURN m.name AS n');
+  assert.equal(union.truncated, true);
+  assert.equal(union.rows.length, CONSOLE_ROWS);
+  assert.ok((await consoleQuery(s.console, 'SHOW INDEXES')).rowCount >= 3);
+  const unaliased = await consoleQuery(s.console, 'MATCH (s:Structure) RETURN s.name ORDER BY s.name');
+  assert.deepEqual(unaliased.columns, ['s.name']);
+  assert.equal(unaliased.truncated, true);
+  // About a million rows: only 501 reach JavaScript.
+  const big = await consoleQuery(s.console, 'MATCH (a:Structure) MATCH (b:Mesh) WHERE b.system = "skeletal" RETURN a.name AS x, b.name AS y');
+  assert.equal(big.truncated, true);
+  assert.deepEqual(big.columns, ['x', 'y']);
+  // Larger still: Relate refuses to collect it; the message says what to do.
+  await assert.rejects(consoleQuery(s.console, 'MATCH (a:Structure) MATCH (b:Mesh) RETURN a.name AS x, b.name AS y'),
+    { status: 400, code: 'Neo.ClientError.General.TransactionOutOfMemoryError', message: /too large .* Add a LIMIT/ });
+});
+
+test('console errors point at what the user typed', async () => {
+  const s = store('male');
+  for (const q of ['MATCH (n RETURN n', 'PROFILE MATCH (n RETURN n', '  EXPLAIN MATCH (n RETURN n']) {
+    const err = await consoleQuery(s.console, q).catch((e) => e);
+    if (!q.includes('EXPLAIN')) assert.doesNotMatch(err.message, /EXPLAIN MATCH/, q);
+    const [, echo, caret] = err.message.split('\n');
+    assert.equal(echo.trim(), q.trim(), q);
+    assert.equal(caret.indexOf('^') - 2, echo.indexOf('RETURN') - 2, `${q}: caret under RETURN`);
+  }
+});
+
+test('console gives clean errors for bad Cypher', async () => {
+  const s = store('male');
+  for (const bad of ['RETURN 1 +', 'MATCH (n RETURN n', 'CALL nope.nothing()', '', '   ', null, 42, 'x'.repeat(10_001)]) {
+    await assert.rejects(consoleQuery(s.console, bad), (err) => {
+      assert.equal(err.status, 400, String(bad));
+      assert.doesNotMatch(err.message, /\n\s+at /);
+      return true;
+    });
+  }
+  await assert.rejects(consoleQuery(s.console, 'RETURN 1 +'), { code: 'Neo.ClientError.Statement.SyntaxError' });
+});
+
+for (const sex of ['male', 'female']) {
+  test(`console cannot modify the ${sex} store`, async () => {
+    const s = store(sex);
+    const before = fingerprint(s.conn);
+    const writes = [
+      'CREATE (:Hack)', 'create (:Hack)', '/* note */ CREATE (:Hack)', '// note\nCREATE (:Hack)',
+      "MERGE (:Hack {name: 'x'})", "MERGE (s:Structure {name: 'stomach'}) ON MATCH SET s.fma = 'x'",
+      "MATCH (s:Structure {name: 'stomach'}) SET s.name = 'hacked'", "MATCH (s:Structure {name: 'heart'}) SET s:Hacked",
+      "MATCH (s:Structure {name: 'heart'}) SET s += {extra: 1}",
+      "MATCH (s:Structure {name: 'stomach'}) REMOVE s.fma", "MATCH (s:Structure {name: 'heart'}) REMOVE s:Structure",
+      'MATCH (m:Mesh) WITH m LIMIT 1 DELETE m', 'MATCH ()-[r:DEPICTS]->() WITH r LIMIT 5 DELETE r', 'MATCH (n) DETACH DELETE n',
+      'CREATE INDEX hack FOR (s:Structure) ON (s.name)', 'CREATE INDEX hack IF NOT EXISTS FOR (s:Structure) ON (s.name)',
+      'DROP INDEX structure_fma', 'DROP INDEX node_name', 'CREATE FULLTEXT INDEX hack FOR (n:Mesh) ON EACH [n.system]',
+      'CREATE CONSTRAINT hack FOR (s:Structure) REQUIRE s.fma IS UNIQUE', 'CREATE VECTOR INDEX hack FOR (s:Structure) ON (s.v)',
+      'CALL { CREATE (:Hack) } RETURN 1', 'MATCH (s:Structure) CALL { WITH s SET s.hacked = true } RETURN count(*)',
+      'MATCH (n) CALL { WITH n DETACH DELETE n } RETURN count(*)', 'UNWIND [1, 2] AS x CALL { CREATE (:Hack) } IN TRANSACTIONS RETURN x',
+      "MATCH (s:Structure {name: 'stomach'}) FOREACH (x IN [1] | SET s.name = 'hacked')",
+      'MATCH (n:Structure) RETURN n; CREATE (:Hack)', 'CREATE (:Hack); MATCH (n) RETURN n',
+      'PROFILE CREATE (:Hack)', 'EXPLAIN CREATE (:Hack)', "CALL db.createLabel('Hack')",
+      "LOAD CSV FROM 'file:///etc/hosts' AS line CREATE (:Hack {line: line})",
+      "MATCH (s:Structure {name: 'stomach'}) WITH s CREATE (s)-[:HACK]->(s) RETURN s",
+    ];
+    for (const cypher of writes) {
+      await assert.rejects(consoleQuery(s.console, cypher), (err) => {
+        assert.equal(err.status, 400, cypher);
+        assert.ok(err.message.length > 0 && !/\n\s+at /.test(err.message), cypher);
+        return true;
+      }, cypher);
+    }
+    assert.equal(fingerprint(s.conn), before);
+    // The fulltext index and the app's own writes are untouched.
+    assert.ok(search(s.conn, 'heart').length > 0);
+    s.conn.query('CREATE (:Scratch)');
+    assert.equal(s.conn.query('MATCH (n:Scratch) DELETE n RETURN count(*) AS n').rows[0].n, 1);
+  });
+
+  test(`second guard: a write that slips past the classifier is rolled back (${sex})`, async () => {
+    const s = store(sex);
+    const before = fingerprint(s.conn);
+    // A connection whose EXPLAIN always claims "read", so only the always-rolled-back transaction protects the store.
+    const real = s.console;
+    const lying = {
+      query: (c, p) => (c.startsWith('EXPLAIN') ? { queryType: 'r' } : real.query(c, p)),
+      queryAsync: (c, p) => real.queryAsync(c, p),
+      begin: () => real.begin(), rollback: () => real.rollback(), setStatementTimeout: (ms) => real.setStatementTimeout(ms),
+    };
+    for (const cypher of ["CREATE (:Hack {name: 'x'}) RETURN 1", "MATCH (s:Structure {name: 'stomach'}) SET s.name = 'hacked' RETURN s",
+      'MATCH (n) DETACH DELETE n RETURN count(*)', 'CREATE INDEX hack FOR (s:Structure) ON (s.name)', 'DROP INDEX node_name']) {
+      await consoleQuery(lying, cypher).catch(() => {});
+      assert.equal(fingerprint(s.conn), before, cypher);
+    }
+  });
+
+  test(`every console example runs on a ${sex} store`, async () => {
+    const s = store(sex);
+    for (const [name, cypher] of EXAMPLES) {
+      const r = await consoleQuery(s.console, cypher);
+      assert.ok(r.rowCount > 0, `${name} returned no rows`);
+    }
+    if (sex === 'female') {
+      const shared = await consoleQuery(s.console, EXAMPLES.find(([n]) => n === 'Shared model parts')[1]);
+      assert.ok(shared.rows.some((row) => row[2] > 0));
+    }
+  });
+}
+
+test('HTTP: node, meshes, search, schema and console routes', async (t) => {
+  const server = createServer(path.join(tmp, 'http-browse', 'synome.rl'));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const json = { 'Content-Type': 'application/json' };
+  const get = (u) => request(port, 'GET', u);
+  const post = (body, headers = json) => request(port, 'POST', '/api/query', { body: typeof body === 'string' ? body : JSON.stringify(body), headers });
+
+  assert.equal((await get('/api/search?q=stomach')).status, 409);
+  assert.equal((await post({ cypher: 'RETURN 1' })).status, 409);
+  assert.equal((await request(port, 'POST', '/api/profile', { body: '{"sex":"male","birthDate":"1985-07-14"}', headers: json })).status, 201);
+
+  const part = (await get('/api/part/FJ2564')).json;
+  const id = part.structure.id;
+  assert.equal(part.structure.name, 'stomach');
+  const node = await get(`/api/node?id=${encodeURIComponent(id)}`);
+  assert.equal(node.status, 200);
+  assert.equal(node.json.node.properties.name, 'stomach');
+  assert.deepEqual((await get(`/api/meshes?id=${encodeURIComponent(id)}`)).json, { meshes: ['FJ2564'] });
+  const lung = (await get('/api/search?q=left%20lung')).json.results.find((r) => r.name === 'left lung');
+  assert.equal((await get(`/api/meshes?id=${encodeURIComponent(lung.id)}`)).json.meshes.length, 124);
+  const group = await get(`/api/node?id=${encodeURIComponent(id)}&type=WITHIN&dir=out`);
+  assert.deepEqual(group.json.groups.map((g) => [g.type, g.out, g.total]), [['WITHIN', true, 2]]);
+  for (const u of ['/api/node', '/api/node?id=', `/api/node?id=${'a'.repeat(101)}`, "/api/node?id=x'%20OR%201=1", '/api/meshes?id=%00',
+    `/api/node?id=${encodeURIComponent(id)}&type=WITHIN`, `/api/node?id=${encodeURIComponent(id)}&type=WITHIN&dir=up`,
+    `/api/node?id=${encodeURIComponent(id)}&type=a-b&dir=in`, `/api/search?q=${'x'.repeat(201)}`]) {
+    assert.equal((await get(u)).status, 400, u);
+  }
+  assert.equal((await get('/api/node?id=4:rl-id:n999999999')).status, 404);
+  for (const q of ['%22', '*', '~', 'AND', '%5C', 'x'.repeat(200), '']) {
+    const r = await get(`/api/search?q=${q}`);
+    assert.equal(r.status, 200, q);
+    assert.ok(Array.isArray(r.json.results));
+  }
+  assert.equal((await get('/api/schema')).json.labels.length, 3);
+
+  const read = await post({ cypher: "MATCH (s:Structure {name: 'stomach'}) RETURN s" });
+  assert.equal(read.status, 200);
+  assert.equal(read.json.rows[0][0].properties.fma, 'FMA7148');
+  const write = await post({ cypher: 'CREATE (:Hack)' });
+  assert.equal(write.status, 400);
+  assert.equal(write.json.code, 'Synome.ReadOnlyConsole');
+  assert.doesNotMatch(write.text, /\n\s+at /);
+  assert.equal((await post({ cypher: 'RETURN 1 +' })).json.code, 'Neo.ClientError.Statement.SyntaxError');
+  assert.equal((await post({ cypher: 'RETURN 1' }, { 'Content-Type': 'text/plain' })).status, 415);
+  assert.equal((await post({ cypher: 'x'.repeat(30_000) })).status, 413);
+  assert.equal((await post('{nope')).status, 400);
+  assert.equal((await post({ query: 'RETURN 1' })).status, 400);
+  assert.equal((await post('[]')).status, 400);
+  assert.equal((await request(port, 'GET', '/api/schema', { headers: { Host: 'evil.example' } })).status, 403);
+  assert.equal((await request(port, 'POST', '/api/query', { body: '{"cypher":"RETURN 1"}', headers: { ...json, Host: 'evil.example' } })).status, 403);
+  assert.equal((await get(`/api/search?q=hack`)).json.results.length, 0);
+});
+
+test('HTTP: 404 for unknown routes and 405 for wrong methods, before and after a profile', async (t) => {
+  const server = createServer(path.join(tmp, 'http-routes', 'synome.rl'));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const json = { 'Content-Type': 'application/json' };
+  const check = async () => {
+    for (const u of ['/api/nope', '/api/', '/api/node/x', '/api/part/', '/api/part/a/b']) assert.equal((await request(port, 'GET', u)).status, 404, u);
+    for (const [m, u] of [['GET', '/api/query'], ['POST', '/api/schema'], ['DELETE', '/api/profile'], ['PUT', '/api/node?id=x'], ['POST', '/api/part/FJ1']]) {
+      assert.equal((await request(port, m, u, { body: '{}', headers: { ...json, 'Content-Length': '2' } })).status, 405, `${m} ${u}`);
+    }
+  };
+  await check();
+  assert.equal((await request(port, 'POST', '/api/profile', { body: '{"sex":"male","birthDate":"1985-07-14"}', headers: json })).status, 201);
+  await check();
+});
+
+test('HTTP: a second console query while one runs gets 503', async (t) => {
+  const server = createServer(path.join(tmp, 'http-busy', 'synome.rl'));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const json = { 'Content-Type': 'application/json' };
+  assert.equal((await request(port, 'POST', '/api/profile', { body: '{"sex":"male","birthDate":"1985-07-14"}', headers: json })).status, 201);
+  const slow = request(port, 'POST', '/api/query', { body: JSON.stringify({ cypher: 'MATCH (a:Structure) MATCH (b:Mesh) RETURN count(*) AS n' }), headers: json });
+  await new Promise((r) => setTimeout(r, 150));
+  const busy = await request(port, 'POST', '/api/query', { body: '{"cypher":"RETURN 1 AS x"}', headers: json });
+  assert.equal(busy.status, 503);
+  assert.match(busy.json.error, /still running/);
+  const first = await slow;
+  assert.equal(first.status, 200, first.text);
+  assert.equal(first.json.rows[0][0], 3432 * 2234);
+  assert.equal((await request(port, 'POST', '/api/query', { body: '{"cypher":"RETURN 1 AS x"}', headers: json })).json.rows[0][0], 1);
+});
+
+test('a store built without the fulltext index gets it at startup', async (t) => {
+  const store = path.join(tmp, 'old', 'synome.rl');
+  // Build and drop the index in another process, which then exits and releases the file.
+  const script = `import { openStore, buildStore } from ${JSON.stringify(new URL('../store.js', import.meta.url).href)};
+    const c = openStore(${JSON.stringify(store)}).connect();
+    buildStore(c, { sex: 'male', birthDate: '1980-05-01' });
+    c.query('DROP INDEX node_name');
+    console.log(c.query('SHOW INDEXES YIELD name RETURN name').rows.map((r) => r.name).join(','));`;
+  const out = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let text = '';
+    child.stdout.on('data', (d) => { text += d; });
+    child.on('exit', (code) => (code === 0 ? resolve(text) : reject(new Error(`exit ${code}`))));
+  });
+  assert.doesNotMatch(out, /node_name/);
+  const server = createServer(store);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const hits = await request(port, 'GET', '/api/search?q=stomach');
+  assert.equal(hits.status, 200);
+  assert.equal(hits.json.results[0].name, 'stomach');
 });

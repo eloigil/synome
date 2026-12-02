@@ -1,0 +1,204 @@
+// Graph pane: the selected node in the centre, its neighbours around it grouped by relationship type
+// and direction, and the node's details below. Labels and types come from the server, so node types
+// added later need no change here.
+import { selection, select } from './selection.js';
+import { el, getJson } from './util.js';
+
+const SVG = 'http://www.w3.org/2000/svg';
+const PER_GROUP = 8; // drawn per group; the rest sit behind a "+k more" node
+
+// Distinct colours, given to the store's labels in sorted order (from /api/schema), so a label keeps its
+// colour; a label beyond the palette or not yet in the schema falls back to a hashed hue.
+const PALETTE = ['#5b9cf0', '#f2b84b', '#5fd08a', '#e8706a', '#b48cf2', '#4fd1d9', '#f28ac0', '#a3c95a', '#f5935a', '#9aa7b8'];
+let labelOrder = [];
+export function labelColor(label) {
+  const i = labelOrder.indexOf(label);
+  if (i >= 0 && i < PALETTE.length) return PALETTE[i];
+  let h = 0;
+  for (const ch of label) h = (h * 31 + ch.codePointAt(0)) % 360;
+  return `hsl(${h} 45% 70%)`;
+}
+
+// Every link is drawn and named outward from the centre ("stomach — Belongs to → digestive tract"),
+// whichever way it is stored. Known types get plain words; others show the type, marked when stored inwards.
+const NAMES = { WITHIN: ['Belongs to', 'Contains'], DEPICTS: ['Depicts', 'Shown by 3D part'] };
+export const groupName = (g) => NAMES[g.type]?.[g.out ? 0 : 1] ?? (g.out ? g.type : `${g.type} (incoming)`);
+
+function idLabel(fma) {
+  if (fma.startsWith('FMA')) return 'FMA id';
+  if (fma.startsWith('UBERON')) return 'UBERON id';
+  if (fma.startsWith('HRA:')) return 'HuBMAP part id';
+  return 'Id';
+}
+
+const nameOf = (n) => n.name ?? n.properties?.name ?? n.labels[0] ?? '(unnamed)';
+const short = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+function svg(tag, attrs, parent) {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent?.append(e);
+  return e;
+}
+
+export function showGraph(svgBox, legend, details) {
+  let request = 0, current = null;
+  const schemaLabels = getJson('/api/schema').then((s) => { labelOrder = s.labels.map((l) => l.label).sort(); }, () => {});
+
+  // Clicking a node, keyboard included.
+  function clickable(target, action, label) {
+    target.setAttribute('tabindex', '0');
+    target.setAttribute('role', 'button');
+    target.setAttribute('aria-label', label);
+    target.addEventListener('click', action);
+    target.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); action(); } });
+  }
+
+  // Drawn at the pane's pixel size (text stays readable), and again when the pane resizes.
+  let last = null;
+  new ResizeObserver(() => last && draw(last)).observe(svgBox);
+
+  function draw(data) {
+    last = data;
+    const { node, groups } = data;
+    const W = Math.max(svgBox.clientWidth, 320), H = Math.max(svgBox.clientHeight, 240);
+    // Leave room for labels beside the ring; names are cut to the room there is (about 7 px a letter).
+    const CX = W / 2, CY = H / 2, RX = Math.max(W / 2 - 170, W * 0.25), RY = Math.max(H / 2 - 36, 60);
+    const chars = Math.max(10, Math.min(24, Math.floor((W / 2 - RX - 24) / 7)));
+    const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Neighbourhood of ${nameOf(node)}` });
+    const defs = svg('defs', {}, root);
+    const arrow = svg('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+    svg('path', { d: 'M0,0 L10,5 L0,10 z', class: 'edge-head' }, arrow);
+    const edges = svg('g', {}, root), nodes = svg('g', {}, root);
+
+    // One slot per drawn neighbour and per "+k more"; groups take neighbouring slots around an ellipse.
+    const slots = [];
+    for (const g of groups) {
+      g.nodes.slice(0, PER_GROUP).forEach((n) => slots.push({ g, n }));
+      if (g.total > Math.min(PER_GROUP, g.nodes.length)) slots.push({ g, more: g.total - Math.min(PER_GROUP, g.nodes.length) });
+    }
+    const seen = new Set([node.labels[0]]);
+    const R = 9;
+    slots.forEach((s, i) => {
+      const a = -Math.PI / 2 + (2 * Math.PI * (i + 0.5)) / slots.length;
+      const x = CX + RX * Math.cos(a), y = CY + RY * Math.sin(a);
+      // Edges run from the centre to the neighbour's circle.
+      const ux = Math.cos(a), uy = Math.sin(a) * RY / RX, len = Math.hypot(ux, uy);
+      const [sx, sy, ex, ey] = [CX + (ux / len) * 30, CY + (uy / len) * 30, x - (ux / len) * (R + 3), y - (uy / len) * (R + 3)];
+      const line = svg('line', { x1: sx, y1: sy, x2: ex, y2: ey }, edges);
+      line.setAttribute('class', 'edge');
+      if (!s.more) line.setAttribute('marker-end', 'url(#arrow)');
+      const g = svg('g', { class: 'nb', transform: `translate(${x},${y})` }, nodes);
+      const right = Math.cos(a) >= -0.01;
+      const text = svg('text', { x: right ? R + 6 : -R - 6, y: 4, 'text-anchor': right ? 'start' : 'end' }, g);
+      if (s.more) {
+        svg('circle', { r: R, class: 'more' }, g);
+        text.textContent = `+${s.more} more (${groupName(s.g)})`;
+        clickable(g, () => showGroup(s.g), `Show all ${s.g.total}: ${groupName(s.g)}`);
+      } else {
+        const label = s.n.labels[0] ?? 'Node';
+        seen.add(label);
+        svg('circle', { r: R, fill: labelColor(label) }, g);
+        text.textContent = short(nameOf(s.n), chars);
+        svg('title', {}, g).textContent = `${nameOf(s.n)} (${s.n.labels.join(', ')}): ${groupName(s.g)}`;
+        clickable(g, () => select(s.n.id, 'graph'), `${groupName(s.g)}: ${nameOf(s.n)}`);
+      }
+      // Name each group once, on its first edge, most of the way out.
+      if (slots.findIndex((t) => t.g === s.g) === i) {
+        const lx = CX + RX * 0.6 * Math.cos(a), ly = CY + RY * 0.6 * Math.sin(a);
+        svg('text', { x: lx, y: ly - 4, class: 'edge-label', 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
+      }
+    });
+
+    const c = svg('g', { class: 'centre', transform: `translate(${CX},${CY})` }, nodes);
+    svg('circle', { r: 26, fill: labelColor(node.labels[0] ?? 'Node') }, c);
+    svg('text', { y: 46, 'text-anchor': 'middle' }, c).textContent = short(nameOf(node), Math.floor(W / 9));
+    if (!slots.length) svg('text', { x: CX, y: CY - 50, 'text-anchor': 'middle', class: 'edge-label' }, root).textContent = 'No relationships';
+    svgBox.replaceChildren(root);
+
+    legend.replaceChildren(...[...seen].sort().map((l) => {
+      const item = el('span', l);
+      const dot = el('i', null, 'dot');
+      dot.style.background = labelColor(l);
+      item.prepend(dot);
+      return item;
+    }), el('span', `Read links outward from the centre: ${short(nameOf(node), 30)} → link → neighbour.`, 'muted'));
+  }
+
+  function nodeList(items, more) {
+    const ul = el('ul');
+    for (const n of items) {
+      const li = el('li');
+      const b = el('button', nameOf(n), 'link');
+      b.addEventListener('click', () => select(n.id, 'graph'));
+      li.append(b, ' ', el('span', n.labels.join(', '), 'muted'));
+      ul.append(li);
+    }
+    if (more) ul.append(more);
+    return ul;
+  }
+
+  function showDetails({ node, groups, meshes }) {
+    const p = node.properties;
+    const dl = el('dl');
+    const row = (k, v, cls) => dl.append(el('dt', k), el('dd', String(v), cls));
+    if (typeof p.fma === 'string') row(idLabel(p.fma), p.fma);
+    row('Labels', node.labels.join(', '));
+    for (const [k, v] of Object.entries(p)) if (k !== 'name' && k !== 'fma' && k !== 'shared') row(k, typeof v === 'object' ? JSON.stringify(v) : v);
+    if (meshes.count) row('In 3D', `${meshes.count} part${meshes.count === 1 ? '' : 's'}`);
+    if (meshes.shared) row('Model', meshes.shared === meshes.count ? 'Shared model (male-derived, fitted to this body)' : `${meshes.shared} of ${meshes.count} parts are the shared (male-derived) model`, 'shared');
+    const parts = [el('h2', nameOf(node)), dl];
+    for (const g of groups) {
+      const section = el('section');
+      section.dataset.group = `${g.type}:${g.out}`;
+      section.append(el('h3', `${groupName(g)} (${g.total})`));
+      let more = null;
+      if (g.total > g.nodes.length) {
+        more = el('li');
+        const b = el('button', `Show all ${g.total}`, 'link');
+        b.addEventListener('click', () => showGroup(g));
+        more.append(b);
+      }
+      section.append(nodeList(g.nodes, more));
+      parts.push(section);
+    }
+    details.replaceChildren(...parts);
+  }
+
+  // Expand one group in the details list (a hub can have hundreds of neighbours; the graph keeps its cap).
+  async function showGroup(g) {
+    const section = details.querySelector(`section[data-group="${g.type}:${g.out}"]`);
+    const forId = current;
+    if (!section || !forId) return;
+    try {
+      const full = await getJson(`/api/node?id=${encodeURIComponent(forId)}&type=${encodeURIComponent(g.type)}&dir=${g.out ? 'out' : 'in'}`);
+      if (forId !== current || !section.isConnected) return; // the selection moved on meanwhile
+      const all = full.groups[0];
+      const note = all && all.total > all.nodes.length ? el('li', `Showing the first ${all.nodes.length}.`, 'muted') : null;
+      section.querySelector('ul').replaceWith(nodeList(all?.nodes ?? [], note));
+      section.scrollIntoView({ block: 'nearest' });
+    } catch (err) {
+      if (forId === current && section.isConnected) section.append(el('p', err.message));
+    }
+  }
+
+  selection.addEventListener('change', async ({ detail: { id } }) => {
+    const mine = ++request;
+    current = id;
+    if (!id) {
+      last = null;
+      svgBox.replaceChildren(el('p', 'Select a body part, search, or click a node to explore the graph.', 'muted hint'));
+      legend.replaceChildren();
+      details.replaceChildren();
+      return;
+    }
+    try {
+      const [data] = await Promise.all([getJson(`/api/node?id=${encodeURIComponent(id)}`), schemaLabels]);
+      if (mine !== request) return;
+      draw(data);
+      showDetails(data);
+    } catch (err) {
+      if (mine === request) { last = null; svgBox.replaceChildren(el('p', err.message, 'hint')); }
+    }
+  });
+}

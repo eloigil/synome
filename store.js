@@ -68,9 +68,15 @@ export function hierarchy(atlas) {
 // Build the whole graph in one transaction, so a failure leaves no half-built store.
 // Structure.fma is the concept key: an FMA id, or for female-only concepts the HuBMAP crosswalk's
 // UBERON/FMA id, or "HRA:<node>" for a female part the crosswalk does not cover.
-export function buildStore(conn, profile, atlas = readAtlas(profile.sex)) {
+// Also run at every start, so stores built before an index existed gain it.
+export function ensureIndexes(conn) {
   conn.query('CREATE INDEX structure_fma IF NOT EXISTS FOR (s:Structure) ON (s.fma)');
   conn.query('CREATE INDEX mesh_id IF NOT EXISTS FOR (m:Mesh) ON (m.id)');
+  conn.query('CREATE FULLTEXT INDEX node_name IF NOT EXISTS FOR (n:Structure|Mesh) ON EACH [n.name]');
+}
+
+export function buildStore(conn, profile, atlas = readAtlas(profile.sex)) {
+  ensureIndexes(conn);
   const edges = hierarchy(atlas);
   conn.begin();
   try {
@@ -108,7 +114,181 @@ export function getPart(conn, meshId) {
     OPTIONAL MATCH (s)-[:WITHIN]->(p:Structure)
     WITH m, s, collect(DISTINCT p {.fma, .name}) AS parents
     OPTIONAL MATCH (c:Structure)-[:WITHIN]->(s)
-    RETURN m {.id, .name, .system, shared: coalesce(m.shared, false)} AS mesh, s {.fma, .name} AS structure, parents,
+    RETURN m {.id, .name, .system, shared: coalesce(m.shared, false)} AS mesh, s {.fma, .name, id: elementId(s)} AS structure, parents,
            collect(DISTINCT c {.fma, .name}) AS children`, { meshId }).rows[0];
   return row ?? null;
+}
+
+// ---------- graph browsing (any label: later features add node types without code changes here) ----------
+
+// Node ids in the API are Relate element ids, e.g. "4:rl-id:n118".
+export const NODE_ID = /^[\w:.-]{1,100}$/;
+export const REL_TYPE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
+
+// One node with its relationships grouped by (type, direction): the first `limit` neighbours of each
+// group by name, plus the group's total. With `only` = {type, out}, just that group.
+export function getNode(conn, id, { limit = 12, only = null } = {}) {
+  const node = conn.query('MATCH (n) WHERE elementId(n) = $id RETURN n', { id }).rows[0]?.n;
+  if (!node) return null;
+  const groups = conn.query(`MATCH (n) WHERE elementId(n) = $id
+    MATCH (n)-[r]-(m) WHERE $type IS NULL OR (type(r) = $type AND (startNode(r) = n) = $out)
+    WITH type(r) AS type, startNode(r) = n AS out, m ORDER BY coalesce(m.name, '')
+    WITH type, out, count(m) AS total, collect(m)[0..$limit] AS ms
+    RETURN type, out, total, [x IN ms | {id: elementId(x), labels: labels(x), name: x.name}] AS nodes
+    ORDER BY type, out DESC`, { id, limit, type: only?.type ?? null, out: only?.out ?? null }).rows;
+  const meshes = coveredMeshes(conn, id);
+  return { node: plain(node), groups, meshes: { count: meshes.length, shared: meshes.filter((m) => m.shared).length } };
+}
+
+// Every mesh that shows a node in 3D: a Mesh shows itself; a Structure is shown by the meshes
+// depicting it or anything WITHIN it, at any depth. Other node types have none.
+export function coveredMeshes(conn, id) {
+  return conn.query(`MATCH (n) WHERE elementId(n) = $id
+    OPTIONAL MATCH (n)<-[:WITHIN*0..]-(:Structure)<-[:DEPICTS]-(m:Mesh)
+    WITH n, collect(DISTINCT m {.id, shared: coalesce(m.shared, false)}) AS ms
+    RETURN CASE WHEN n:Mesh THEN [n {.id, shared: coalesce(n.shared, false)}] ELSE ms END AS meshes`, { id }).rows[0]?.meshes ?? [];
+}
+
+// The fulltext syntax has operators (AND, ~, ^, *, field:) and no documented escape, so user input is
+// reduced to the analyzer's own words (letters and digits) and each becomes a prefix term.
+export function searchQuery(text) {
+  const words = (String(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
+  return words.length ? words.map((w) => w + '*').join(' AND ') : null;
+}
+
+export function search(conn, text, limit = 12) {
+  const query = searchQuery(text);
+  if (!query) return [];
+  return conn.query(`CALL db.index.fulltext.queryNodes('node_name', $query) YIELD node, score
+    RETURN elementId(node) AS id, labels(node) AS labels, node.name AS name
+    ORDER BY score DESC, size(node.name), CASE WHEN node:Mesh THEN 1 ELSE 0 END, node.name LIMIT $limit`, { query, limit }).rows;
+}
+
+export function schema(conn) {
+  const labels = conn.query('MATCH (n) UNWIND labels(n) AS label RETURN label, count(*) AS count ORDER BY label').rows;
+  const relationships = conn.query('MATCH ()-[r]->() RETURN type(r) AS type, count(*) AS count ORDER BY type').rows;
+  const props = {};
+  for (const r of conn.query('CALL db.schema.nodeTypeProperties() YIELD nodeLabels, propertyName RETURN nodeLabels, propertyName').rows) {
+    for (const l of r.nodeLabels) if (r.propertyName) (props[l] ??= new Set()).add(r.propertyName);
+  }
+  return { labels: labels.map((l) => ({ ...l, properties: [...(props[l.label] ?? [])].sort() })), relationships };
+}
+
+// ---------- read-only query console ----------
+
+export const CONSOLE_ROWS = 500;
+export const CONSOLE_TIMEOUT_MS = 5000;
+
+// Two independent guards, on the app's console connection (Relate refuses a second open of a .rl file,
+// read-only or not, while this process holds it, so a read-only handle is not available here):
+// 1. Relate plans the statement (EXPLAIN runs nothing) and classifies it: r, w, rw or s (schema).
+//    Only "r" runs. A statement that does not plan (syntax error, two statements) is refused.
+// 2. It runs inside a transaction that is always rolled back, so even a misclassified write is undone.
+// A statement timeout bounds runaway reads, and queryAsync keeps the server responsive meanwhile.
+export async function consoleQuery(conn, cypher, timeoutMs = CONSOLE_TIMEOUT_MS) {
+  const fail = (message, code = null) => { throw Object.assign(new Error(message), { status: 400, code }); };
+  if (typeof cypher !== 'string' || !cypher.trim()) fail('Type a Cypher query.');
+  if (cypher.length > 10_000) fail('The query is longer than 10,000 characters.');
+  // A leading EXPLAIN or PROFILE is swapped for EXPLAIN (same length, so error positions still match
+  // what the user typed); otherwise EXPLAIN is prefixed and removed again from error text.
+  const own = /^\s*(EXPLAIN|PROFILE)\b/i.test(cypher);
+  const planned = own ? cypher.replace(/^(\s*)(EXPLAIN|PROFILE)/i, '$1EXPLAIN') : 'EXPLAIN ' + cypher;
+  let plan;
+  try {
+    plan = conn.query(planned);
+  } catch (err) { fail(echoTyped(err.message, planned, cypher), err.code); }
+  if (plan.queryType !== 'r') {
+    const kind = { w: 'writes data', rw: 'reads and writes data', s: 'changes the schema (indexes or constraints)' }[plan.queryType] ?? 'is not a plain read';
+    fail(`The console is read-only: this statement ${kind}, so it was not run.`, 'Synome.ReadOnlyConsole');
+  }
+  const capped = own ? null : capRows(conn, cypher);
+  conn.setStatementTimeout(timeoutMs);
+  conn.begin();
+  const start = performance.now();
+  try {
+    const r = await conn.queryAsync(capped ?? cypher);
+    const columns = capped ? columnOrder(cypher, r.columns) : r.columns;
+    return {
+      columns, rows: r.rows.slice(0, CONSOLE_ROWS).map((row) => columns.map((c) => plain(row[c]))),
+      rowCount: Math.min(r.rows.length, CONSOLE_ROWS), truncated: r.rows.length > CONSOLE_ROWS, ms: Math.round(performance.now() - start),
+    };
+  } catch (err) {
+    const seconds = ((performance.now() - start) / 1000).toFixed(1);
+    if (err.code === 'Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration') {
+      fail(`The query was stopped after about ${seconds} s (limit ${timeoutMs / 1000} s). Add a LIMIT or narrow the pattern.`, err.code);
+    }
+    if (err.code === 'Neo.ClientError.General.TransactionOutOfMemoryError') {
+      fail(`The result is too large for Relate to collect (it stops at its memory safety limit). Add a LIMIT or narrow the pattern.\n\nRelate: ${err.message}`, err.code);
+    }
+    fail(err.message, err.code);
+  } finally {
+    conn.rollback();
+  }
+}
+
+// Rows are materialised in full before Relate returns them (there is no cursor API), so the row cap is
+// applied inside the engine where possible: CALL { <query> } RETURN * LIMIT 501. The engine still
+// computes the subquery, but only 501 rows cross into JavaScript. The wrapper only accepts a statement
+// that already planned on its own, so it cannot change what the statement does. Statements it cannot
+// wrap (no RETURN, unaliased expressions, a trailing semicolon, procedures without YIELD, the system
+// database) run as typed, and their rows are cut to 500 after Relate has built them all; for those only
+// the statement timeout bounds the size.
+export function capRows(conn, cypher) {
+  if (!/\bRETURN\b/i.test(cypher)) return null;
+  const wrapped = `CALL {\n${cypher}\n} RETURN * LIMIT ${CONSOLE_ROWS + 1}`;
+  try { conn.query('EXPLAIN ' + wrapped); return wrapped; } catch { return null; }
+}
+
+// RETURN * lists columns alphabetically; put them back in the order the user's last RETURN names them.
+export function columnOrder(cypher, columns) {
+  const ret = cypher.slice(cypher.search(/\bRETURN\b(?![\s\S]*\bRETURN\b)/i));
+  const at = (c) => {
+    const name = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = new RegExp(`\\bAS\\s+\`?${name}\`?(?![\\w\`])`, 'i').exec(ret) ?? new RegExp(`(\\bRETURN|,)\\s*(DISTINCT\\s+)?\`?${name}\`?(?=\\s*(,|$)|\\s)`, 'i').exec(ret);
+    return m ? m.index : Infinity;
+  };
+  return [...columns].sort((a, b) => at(a) - at(b));
+}
+
+// Error text from Relate echoes the line it failed on, from the statement it planned. On the first line
+// that differs from what the user typed: show the typed line and shift the caret back.
+function echoTyped(message, planned, typed) {
+  const p0 = planned.split('\n')[0], t0 = typed.split('\n')[0];
+  if (p0 === t0) return message;
+  const lines = message.split('\n');
+  const i = lines.findIndex((l) => l.startsWith('  ') && l.trim() === p0.trim());
+  if (i < 0) return message;
+  const indent = lines[i].length - lines[i].trimStart().length;
+  lines[i] = ' '.repeat(indent) + t0.trim();
+  const shift = (p0.length - p0.trimStart().length) - (t0.length - t0.trimStart().length) + (p0.trim().length - t0.trim().length);
+  const caret = lines[i + 1] ?? '';
+  if (/^\s*\^\s*$/.test(caret) && shift > 0 && caret.startsWith(' '.repeat(shift))) lines[i + 1] = caret.slice(shift);
+  return lines.join('\n');
+}
+
+// Relate values as JSON: nodes and relationships keyed by element id, temporal values as ISO text,
+// big integers as strings.
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+const isoDate = (v) => `${v.year < 0 ? '-' : ''}${pad(Math.abs(Number(v.year)), 4)}-${pad(v.month)}-${pad(v.day)}`;
+const isoTime = (v) => `${pad(v.hour)}:${pad(v.minute)}:${pad(v.second)}${v.nanosecond ? '.' + pad(v.nanosecond, 9).replace(/0+$/, '') : ''}`;
+const isoOffset = (s) => (Number(s) === 0 ? 'Z' : `${s < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(Number(s)) / 3600))}:${pad(Math.floor(Math.abs(Number(s)) % 3600 / 60))}`);
+export function plain(v) {
+  if (typeof v === 'bigint') return v.toString();
+  if (typeof v === 'number' && !Number.isFinite(v)) return String(v);
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(plain);
+  if (v.kind === 'node') return { kind: 'node', id: v.elementId, labels: v.labels, properties: plain(v.properties) };
+  if (v.kind === 'relationship') return { kind: 'relationship', id: v.elementId, type: v.type, start: v.startElementId, end: v.endElementId, properties: plain(v.properties) };
+  switch (v.constructor?.name) {
+    case 'CypherDate': return isoDate(v);
+    case 'CypherLocalDateTime': return `${isoDate(v)}T${isoTime(v)}`;
+    case 'CypherDateTime': return `${isoDate(v)}T${isoTime(v)}${isoOffset(v.offsetSeconds)}${v.zone ? `[${v.zone}]` : ''}`;
+    case 'CypherLocalTime': return isoTime(v);
+    case 'CypherTime': return isoTime(v) + isoOffset(v.offsetSeconds);
+    case 'CypherDuration': return `P${v.months}M${v.days}DT${v.seconds}${v.nanos ? '.' + pad(v.nanos, 9).replace(/0+$/, '') : ''}S`;
+    case 'CypherPoint': return `point(${[v.x, v.y, v.z].filter((c) => c !== undefined).join(', ')}; srid ${v.srid})`;
+    case 'CypherVector': return v.values.map(plain);
+    case 'CypherFloat': return v.value;
+  }
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]));
 }

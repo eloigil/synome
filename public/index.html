@@ -15,21 +15,70 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
   body { display: grid; grid-template-rows: auto 1fr auto; }
-  header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  .search { position: relative; flex: 0 1 300px; }
+  #search { width: 100%; font: inherit; padding: 5px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  #search-results { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; max-height: 60vh; overflow: auto; box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
+  #search-results li { padding: 4px 10px; cursor: pointer; }
+  #search-results li[aria-selected=true], #search-results li:hover { background: var(--line); }
+  #note { flex-basis: 100%; font-size: 12px; }
   header h1 { margin: 0; font-size: 18px; }
   #who { color: var(--muted); }
   #note { color: var(--accent); }
-  main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+  /* Body and graph side by side; a chat pane can be added as a third column later. */
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
   #view { position: relative; min-height: 0; overflow: hidden; }
   #view canvas { display: block; }
   #systems { position: absolute; top: 10px; left: 10px; display: grid; gap: 2px; padding: 8px 10px; background: rgb(27 31 37 / .85); border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
   #systems label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
   #status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
-  aside { border-left: 1px solid var(--line); background: var(--panel); padding: 14px 16px; overflow: auto; }
-  aside h2 { margin: 0 0 4px; font-size: 17px; }
-  aside h3 { margin: 16px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
-  aside ul { margin: 0; padding-left: 18px; }
+  #graph-pane { display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 42%); min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+  #graph { min-height: 0; display: grid; }
+  #graph svg { width: 100%; height: 100%; }
+  /* A halo in the pane colour keeps labels readable where edges cross them. */
+  #graph text { fill: var(--text); font-size: 13px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+  #graph .edge { stroke: #56606c; stroke-width: 1.2; }
+  #graph .edge-head { fill: #56606c; }
+  #graph .edge-label { fill: var(--muted); font-size: 12px; font-style: italic; }
+  #graph .nb, #graph .nb * { cursor: pointer; }
+  #graph .nb:hover text, #graph .nb:focus text { fill: var(--accent); }
+  #graph .nb:focus { outline: none; }
+  #graph .nb:focus circle { stroke: var(--accent); stroke-width: 3; }
+  #graph .more { fill: var(--panel); stroke: var(--muted); stroke-dasharray: 3 2; }
+  #graph .centre circle { stroke: var(--accent); stroke-width: 3; }
+  #graph .centre text { font-weight: 600; font-size: 15px; }
+  .hint { align-self: center; justify-self: center; padding: 16px; text-align: center; color: var(--muted); }
+  #legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 16px; font-size: 12px; border-top: 1px solid var(--line); }
+  #legend:empty { display: none; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  #details { padding: 10px 16px; overflow: auto; border-top: 1px solid var(--line); }
+  #details h2 { margin: 0 0 4px; font-size: 17px; }
+  #details h3 { margin: 12px 0 2px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  #details ul { margin: 0; padding-left: 18px; }
+  button.link { background: none; border: 0; padding: 0; color: var(--text); font: inherit; font-weight: normal; text-align: left; text-decoration: underline; text-decoration-color: #56606c; cursor: pointer; }
+  button.link:hover { color: var(--accent); }
+  #open-console { margin-left: auto; background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+  #console { width: min(1200px, 96vw); height: min(820px, 92vh); padding: 0; }
+  #console[open] { display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
+  #console .main { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); gap: 8px; padding: 14px 16px; min-height: 0; }
+  #console .top { display: flex; gap: 12px; align-items: center; }
+  #console .top h2 { margin: 0; font-size: 17px; white-space: nowrap; }
+  #console .top form { margin-left: auto; }
+  #console .top .close { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+  #console textarea { font: 13px/1.4 ui-monospace, Menlo, monospace; min-height: 120px; resize: vertical; padding: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { background: var(--bg); color: var(--text); border: 1px solid var(--line); font-weight: normal; font-size: 12px; padding: 3px 8px; }
+  .chip:hover { border-color: var(--accent); }
+  #console .results { overflow: auto; min-height: 0; border: 1px solid var(--line); border-radius: 4px; }
+  #console table { border-collapse: collapse; font-size: 13px; width: 100%; }
+  #console th, #console td { text-align: left; vertical-align: top; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  #console th { position: sticky; top: 0; background: var(--panel); }
+  #console .error { padding: 10px 12px; color: #ff9a8b; }
+  #console .error pre { margin: 0; white-space: pre-wrap; font: 13px/1.4 ui-monospace, Menlo, monospace; }
+  #console .schema { overflow: auto; padding: 14px 16px; border-left: 1px solid var(--line); font-size: 13px; }
+  #console .schema h3 { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+  #console .schema ul { margin: 0 0 14px; padding-left: 16px; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 8px 0 0; }
   dt { color: var(--muted); }
   dd { margin: 0; }
@@ -46,18 +95,29 @@
   button { background: var(--accent); color: #111; border: 0; font-weight: 600; cursor: pointer; }
   button:disabled { opacity: .6; cursor: wait; }
   #form-error { color: #ff7a6b; min-height: 1.4em; margin: 0; }
-  @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 40%; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); } }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } #graph-pane { border-left: 0; border-top: 1px solid var(--line); } #console[open] { grid-template-columns: 1fr; } #console .schema { display: none; } }
 </style>
 </head>
 <body>
 <header>
   <h1>Synome</h1>
   <span id="who"></span>
+  <div class="search">
+    <input id="search" type="search" placeholder="Search the graph, e.g. stomach" aria-label="Search the graph by name" autocomplete="off"
+      role="combobox" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list" maxlength="200" disabled>
+    <ul id="search-results" role="listbox" hidden></ul>
+  </div>
+  <button id="open-console" type="button" hidden>Query console</button>
   <span id="note" hidden>Female body: skin, breasts, organs, brain, spine, sacrum and leg bones are female; the rest of the skeleton (including the hip bones), most muscles, some vessels and a few organs are a shared (male-derived) model fitted to her shape.</span>
 </header>
 <main>
   <div id="view"><div id="systems" aria-label="Show or hide body systems"></div><div id="status">Loading…</div></div>
-  <aside id="details" aria-live="polite"><p class="muted">Click a body part to see its graph node. Untick systems (skin, muscles) to reach inner parts.</p></aside>
+  <section id="graph-pane" aria-label="Graph">
+    <div id="graph"><p class="hint">Click a body part or search to explore its graph neighbourhood.<br>Untick systems (skin, muscles) to reach inner parts.</p></div>
+    <div id="legend"></div>
+    <div id="details" aria-live="polite"></div>
+  </section>
 </main>
 <footer>
   The biology in this app is AI-drafted and unverified. Nothing here is medical advice.
@@ -79,6 +139,22 @@
     <p id="form-error" role="alert"></p>
     <button type="submit">Build my graph</button>
   </form>
+</dialog>
+
+<dialog id="console" aria-label="Query console">
+  <div class="main">
+    <div class="top">
+      <h2>Query console</h2>
+      <span class="muted">Read-only Cypher. Writes and schema changes are refused; at most 500 rows are shown; queries stop after 5 s.</span>
+      <form method="dialog"><button class="close">Close</button></form>
+    </div>
+    <textarea spellcheck="false" aria-label="Cypher query">MATCH (s:Structure)-[:WITHIN]->(p:Structure {name: 'heart'})
+RETURN s.name AS part, s.fma AS id ORDER BY part</textarea>
+    <div class="top"><button class="run" type="button">Run</button><span class="muted">Ctrl/Cmd + Enter</span><span class="status muted" role="status"></span></div>
+    <div class="examples" aria-label="Example queries"></div>
+    <div class="results"></div>
+  </div>
+  <div class="schema" aria-label="Schema"><p class="muted">Loading schema…</p></div>
 </dialog>
 
 <script type="module" src="/app.js"></script>
