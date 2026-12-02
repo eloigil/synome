@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore, validateProfile, getProfile, buildStore, getPart, ensureIndexes, getNode, coveredMeshes, search, schema, consoleQuery, NODE_ID, REL_TYPE } from './store.js';
-import { ensureKnowledge, markerRanges } from './knowledge.js';
+import { ensureKnowledge, markerRanges, KNOWLEDGE_LABELS } from './knowledge.js';
+import { previewRecords, saveRecords, listRecords, deleteRecord, stateAt, latestResult, createDocument, deleteDocument, documentFile,
+  profileChangePlan, checkProfileChange, isNoChange, changeProfile, backupStore, isRealDate, today, MAX_FILE } from './records.js';
+import { own } from './public/shared.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
@@ -35,8 +38,26 @@ function serveFile(res, file) {
   fs.stat(file, (err, stat) => {
     if (err || !stat.isFile()) return send(res, 404, { error: 'Not found.' });
     res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream',
+      'Content-Type': own(TYPES, path.extname(file)) ? TYPES[path.extname(file)] : 'application/octet-stream',
       'Content-Length': stat.size, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
+    });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+// A user's own file: only the stored, sniffed type; never sniffable or scriptable; images and PDFs shown inline,
+// anything else downloaded.
+function serveDocument(res, { file, mime, name: given }, download) {
+  const name = given.split(/[\\/]/).pop() || 'file'; // only ever a suggested name; the file on disk is its hash
+  fs.stat(file, (err, stat) => {
+    if (err || !stat.isFile()) return send(res, 404, { error: 'The file is missing from the files folder.' });
+    const inline = !download && (mime.startsWith('image/') || mime === 'application/pdf');
+    const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+    res.writeHead(200, {
+      'Content-Type': mime === 'text/plain' ? 'text/plain; charset=utf-8' : mime, 'Content-Length': stat.size,
+      'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-cache',
+      'Content-Security-Policy': `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'${mime === 'application/pdf' ? "; object-src 'self'" : '; sandbox'}`,
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
     });
     fs.createReadStream(file).pipe(res);
   });
@@ -72,8 +93,21 @@ export function createServer(storePath) {
   const isJson = (req) => /^application\/json\s*(;\s*charset=[\w-]+\s*)?$/i.test(req.headers['content-type'] ?? '');
 
   // Known routes and their methods: anything else is 404, a wrong method 405.
-  const methods = (p) => (p === '/api/profile' ? ['GET', 'POST'] : p === '/api/query' ? ['POST']
-    : ['/api/node', '/api/meshes', '/api/search', '/api/schema'].includes(p) || /^\/api\/part\/[^/]+$/.test(p) ? ['GET'] : null);
+  const methods = (p) => (p === '/api/profile' || p === '/api/records' ? ['GET', 'POST']
+    : ['/api/query', '/api/records/preview', '/api/documents', '/api/profile/change'].includes(p) ? ['POST']
+    : /^\/api\/(records|documents)\/[^/]+$/.test(p) ? ['DELETE']
+    : ['/api/node', '/api/meshes', '/api/search', '/api/schema', '/api/state'].includes(p) || /^\/api\/part\/[^/]+$/.test(p) || /^\/api\/documents\/[^/]+\/file$/.test(p) ? ['GET'] : null);
+  const SEARCHABLE = new Set(['Structure', ...KNOWLEDGE_LABELS]);
+  const asOfParam = (query) => {
+    const d = query.get('asOf');
+    if (d === null || d === '') return null;
+    if (!isRealDate(d)) throw Object.assign(new Error('asOf must be YYYY-MM-DD.'), { status: 400 });
+    return d;
+  };
+  const json = async (req, limit) => {
+    if (!isJson(req)) throw Object.assign(new Error('Send application/json.'), { status: 415 });
+    return readJson(req, limit);
+  };
 
   async function api(req, res, pathname, query) {
     const allowed = methods(pathname);
@@ -108,18 +142,62 @@ export function createServer(storePath) {
         if (!REL_TYPE.test(type) || (dir !== 'in' && dir !== 'out')) return send(res, 400, { error: 'Bad relationship type or direction.' });
         options = { limit: 500, only: { type, out: dir === 'out' } };
       }
-      const node = getNode(conn, id, options);
+      const asOf = asOfParam(query);
+      const node = getNode(conn, id, { ...options, asOf });
       if (!node) return send(res, 404, { error: 'Unknown node id.' });
-      // A marker also gets its normal ranges: every band, and the one for this profile today.
-      if (node.node.labels.includes('Marker')) node.ranges = markerRanges(conn, { eid: id }, getProfile(conn));
+      // A marker also gets its normal ranges (every band, and the one for this profile on the as-of date) and the
+      // user's latest result on or before that date.
+      if (node.node.labels.includes('Marker')) {
+        node.ranges = markerRanges(conn, { eid: id }, getProfile(conn), asOf ?? today());
+        node.latest = latestResult(conn, id, asOf ?? today());
+      }
       return send(res, 200, node);
     }
     if (pathname === '/api/search' && req.method === 'GET') {
       const q = query.get('q') ?? '';
       if (q.length > 200) return send(res, 400, { error: 'Search text is longer than 200 characters.' });
-      return send(res, 200, { results: search(conn, q) });
+      const labels = query.get('labels') ? query.get('labels').split(',') : null;
+      if (labels && (labels.length > 10 || !labels.every((l) => SEARCHABLE.has(l)))) return send(res, 400, { error: 'Bad labels.' });
+      return send(res, 200, { results: search(conn, q, 12, labels) });
     }
     if (pathname === '/api/schema' && req.method === 'GET') return send(res, 200, schema(conn));
+    // ---------- personal records ----------
+    if (pathname === '/api/records' && req.method === 'GET') return send(res, 200, listRecords(conn));
+    if (pathname === '/api/records/preview') return send(res, 200, previewRecords(conn, await json(req, 500_000)));
+    if (pathname === '/api/records') {
+      const r = saveRecords(conn, await json(req, 500_000));
+      return r.saved ? send(res, 201, r) : send(res, 400, { error: 'Some rows have errors, so nothing was saved.', rows: r.rows });
+    }
+    if (pathname === '/api/state') {
+      return send(res, 200, stateAt(conn, query.get('date') || today()));
+    }
+    if (pathname === '/api/documents') return send(res, 201, createDocument(conn, storePath, await json(req, Math.ceil(MAX_FILE / 3) * 4 + 300_000)));
+    const del = pathname.match(/^\/api\/(records|documents)\/([^/]+)$/);
+    if (del) {
+      let id;
+      try { id = decodeURIComponent(del[2]); } catch { return send(res, 400, { error: 'Bad id.' }); }
+      if (del[1] === 'records') { deleteRecord(conn, id); return send(res, 200, { deleted: id }); }
+      return send(res, 200, { deleted: id, ...deleteDocument(conn, storePath, id) });
+    }
+    const file = pathname.match(/^\/api\/documents\/([^/]+)\/file$/);
+    if (file) {
+      let id;
+      try { id = decodeURIComponent(file[1]); } catch { return send(res, 400, { error: 'Bad id.' }); }
+      return serveDocument(res, documentFile(conn, storePath, id), query.get('download') === '1');
+    }
+    if (pathname === '/api/profile/change') {
+      const body = await json(req);
+      const profile = validateProfile(body);
+      if (body.dryRun === true) return send(res, 200, profileChangePlan(conn, profile));
+      // Everything that can refuse the change is checked first: a refused change makes no backup.
+      checkProfileChange(conn, profile, body.mode, body.confirm, { typed: true });
+      if (isNoChange(conn, profile, body.mode)) return send(res, 200, { profile, unchanged: true });
+      if (consoleBusy) return send(res, 503, { error: 'A console query is running; try again in a moment.' });
+      // Then the backup; a change that still fails rolls back, and the backup is there either way.
+      const backup = backupStore(db, conn, storePath);
+      const result = changeProfile(conn, storePath, profile, body.mode);
+      return send(res, 200, { ...result, backup });
+    }
     if (pathname === '/api/query') {
       if (!isJson(req)) return send(res, 415, { error: 'Send application/json.' });
       const body = await readJson(req, 20_000);

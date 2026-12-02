@@ -74,7 +74,9 @@ const overlaps = (a, b) => (a.sex === b.sex || a.sex === 'any' || b.sex === 'any
 
 // Check the seed against one store's anatomy and turn it into rows. `structures` maps Structure.fma to
 // { name, eid }. Returns { nodes, ranges, links, problems }; nothing is dropped silently: every problem is listed.
-export function compileSeed(sex, structures, seed = SEED) {
+// `keep`: ids of other-sex nodes that personal data still points at (after a sex change); they are loaded with their
+// ranges but no links, flagged otherSex, so nothing personal is dropped.
+export function compileSeed(sex, structures, seed = SEED, keep = new Set()) {
   const problems = [];
   const bad = (msg) => problems.push(msg);
   const byId = new Map();
@@ -91,6 +93,7 @@ export function compileSeed(sex, structures, seed = SEED) {
   const label = (id) => labelOf(id);
   const nodes = seed.nodes.filter((n) => isKnowledgeId(n.id) && inStore(n, sex));
   const here = new Set(nodes.map((n) => n.id));
+  const extra = seed.nodes.filter((n) => isKnowledgeId(n.id) && !inStore(n, sex) && keep.has(n.id));
 
   // A structure reference for this store: '<fma> <name>' (or a per-sex object); null when it does not apply here.
   const structure = (from, ref) => {
@@ -109,10 +112,10 @@ export function compileSeed(sex, structures, seed = SEED) {
 
   const links = [];
   const ranges = [];
-  for (const n of nodes) {
+  for (const n of [...nodes, ...extra]) {
     const from = label(n.id);
     for (const [type, rule] of Object.entries(LINKS)) {
-      if (n[type] === undefined) continue;
+      if (n[type] === undefined || !here.has(n.id)) continue;
       if (!rule.from.includes(from)) { bad(`${n.id}: a ${from} cannot have ${type} links.`); continue; }
       if (!Array.isArray(n[type])) { bad(`${n.id}: ${type} must be a list.`); continue; }
       for (const ref of n[type]) {
@@ -193,7 +196,7 @@ export function compileSeed(sex, structures, seed = SEED) {
       if (!causalDegree.get(n.id) && !measured.some((l) => causalDegree.get(l.to))) bad(`${n.id}: not connected to the causal network in the ${sex} store.`);
     } else if (CAUSAL.has(lab) && !causalDegree.get(n.id)) bad(`${n.id}: no RAISES or LOWERS link in the ${sex} store.`);
   }
-  return { nodes, ranges, links, problems };
+  return { nodes: [...nodes, ...extra.map((n) => ({ ...n, otherSex: true }))], ranges, links, problems };
 }
 
 function nodeRow(n) {
@@ -204,13 +207,14 @@ function nodeRow(n) {
   if (n.panel) row.panel = n.panel;
   if (n.alt) { row.altUnit = n.alt[0]; row.altFactor = n.alt[1]; }
   if (n.class) row.class = n.class;
+  if (n.otherSex) row.otherSex = true;
   return row;
 }
 
 // Write the seed into the store. No transaction of its own: callers (buildStore, refreshKnowledge) hold one.
-export function loadKnowledge(conn, sex) {
+export function loadKnowledge(conn, sex, keep = new Set()) {
   const structures = new Map(conn.query('MATCH (s:Structure) RETURN s.fma AS fma, s.name AS name, elementId(s) AS eid').rows.map((r) => [r.fma, r]));
-  const { nodes, ranges, links, problems } = compileSeed(sex, structures);
+  const { nodes, ranges, links, problems } = compileSeed(sex, structures, SEED, keep);
   if (problems.length) throw new Error(`The knowledge seed does not fit the ${sex} store (${problems.length} problem${problems.length === 1 ? '' : 's'}):\n- ${problems.join('\n- ')}`);
   const eid = new Map();
   for (const lab of Object.values(LABELS)) {
@@ -232,29 +236,35 @@ function createLinks(conn, rows) {
 
 // Replace the seed in one transaction: delete every source: 'seed' node, reload, and re-attach relationships that
 // other nodes (personal records, AI-added knowledge) had to seed nodes, by the seed nodes' stable ids. Run at startup
-// by ensureKnowledge; a profile change (later feature) calls it with the new sex. Refuses (and rolls back) if a
-// re-attachment would lose its seed node.
+// by ensureKnowledge; a profile change runs replaceKnowledge inside its own transaction. Seed nodes of the other sex
+// that personal data points at are kept (flagged otherSex). Refuses (and rolls back) if a re-attachment would lose
+// its seed node.
 export function refreshKnowledge(conn, sex) {
   conn.begin();
   try {
-    const kept = conn.query(`MATCH (s) WHERE s.source = 'seed' MATCH (s)-[r]-() WHERE coalesce(r.source, '') <> 'seed'
-      WITH DISTINCT r, startNode(r) AS a, endNode(r) AS b
-      RETURN type(r) AS type, properties(r) AS props,
-             CASE WHEN a.source = 'seed' THEN a.id END AS aSeed, elementId(a) AS aEid,
-             CASE WHEN b.source = 'seed' THEN b.id END AS bSeed, elementId(b) AS bEid`).rows;
-    conn.query("MATCH (n) WHERE n.source = 'seed' DETACH DELETE n");
-    loadKnowledge(conn, sex);
-    const ids = [...new Set(kept.flatMap((k) => [k.aSeed, k.bSeed]).filter(Boolean))];
-    const now = new Map(conn.query("MATCH (n) WHERE n.id IN $ids AND n.source = 'seed' RETURN n.id AS id, elementId(n) AS eid", { ids }).rows.map((r) => [r.id, r.eid]));
-    const lost = ids.filter((id) => !now.has(id));
-    if (lost.length) throw new Error(`Refreshing the knowledge seed would orphan links to: ${lost.join(', ')}. Keep these ids in the seed.`);
-    createLinks(conn, kept.map((k) => ({ type: k.type, props: k.props, a: k.aSeed ? now.get(k.aSeed) : k.aEid, b: k.bSeed ? now.get(k.bSeed) : k.bEid })));
-    conn.query('MATCH (p:Profile) SET p.seedVersion = $v', { v: SEED_VERSION });
+    replaceKnowledge(conn, sex);
     conn.commit();
   } catch (err) {
     conn.rollback();
     throw err;
   }
+}
+
+// The refresh without a transaction of its own (the caller holds one).
+export function replaceKnowledge(conn, sex) {
+  const kept = conn.query(`MATCH (s) WHERE s.source = 'seed' MATCH (s)-[r]-() WHERE coalesce(r.source, '') <> 'seed'
+    WITH DISTINCT r, startNode(r) AS a, endNode(r) AS b
+    RETURN type(r) AS type, properties(r) AS props,
+           CASE WHEN a.source = 'seed' THEN a.id END AS aSeed, elementId(a) AS aEid,
+           CASE WHEN b.source = 'seed' THEN b.id END AS bSeed, elementId(b) AS bEid`).rows;
+  const ids = [...new Set(kept.flatMap((k) => [k.aSeed, k.bSeed]).filter(Boolean))];
+  conn.query("MATCH (n) WHERE n.source = 'seed' DETACH DELETE n");
+  loadKnowledge(conn, sex, new Set(ids));
+  const now = new Map(conn.query("MATCH (n) WHERE n.id IN $ids AND n.source = 'seed' RETURN n.id AS id, elementId(n) AS eid", { ids }).rows.map((r) => [r.id, r.eid]));
+  const lost = ids.filter((id) => !now.has(id));
+  if (lost.length) throw new Error(`Refreshing the knowledge seed would orphan links to: ${lost.join(', ')}. Keep these ids in the seed.`);
+  createLinks(conn, kept.map((k) => ({ type: k.type, props: k.props, a: k.aSeed ? now.get(k.aSeed) : k.aEid, b: k.bSeed ? now.get(k.bSeed) : k.bEid })));
+  conn.query('MATCH (p:Profile) SET p.seedVersion = $v', { v: SEED_VERSION });
 }
 
 // At startup: stores built before this layer, or with an older seed, get the current one.

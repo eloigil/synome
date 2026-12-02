@@ -2,7 +2,9 @@
 // and direction, and the node's details below. Labels and types come from the server, so node types
 // added later need no change here.
 import { selection, select } from './selection.js';
+import { asOf, today } from './time.js';
 import { el, getJson } from './util.js';
+import { statusText, valueWithUnit } from './shared.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const PER_GROUP = 8; // drawn per group; the rest sit behind a "+k more" node
@@ -27,6 +29,15 @@ const NAMES = {
   MEASURES: ['Measures', 'Measured by'], PRODUCED_BY: ['Made in', 'Makes'], OCCURS_IN: ['Happens in', 'Place of'],
   LOCATED_IN: ['Located in', 'Affected by'], INCLUDES: ['Includes', 'Part of system'], TARGETS: ['Acts on', 'Targeted by'],
   TREATS: ['Treats', 'Treated by'], HAS_RANGE: ['Normal range', 'Range of'],
+  OF: ['About', 'Your records'], FROM: ['From document', 'Records from it'], DESCRIBES: ['Describes', 'Described by'], SHOWS: ['Shows', 'In your documents'],
+};
+// Plain labels for the properties of personal records and documents.
+const FRIENDLY = {
+  createdAt: 'Added', updatedAt: 'Last edited', date: 'Date', start: 'Start', end: 'End', value: 'Value', valueText: 'Result (text)',
+  originalValue: 'Value as entered', originalUnit: 'Unit as entered', rangeLow: 'Printed range: low', rangeHigh: 'Printed range: high',
+  originalRangeLow: 'Printed low as entered', originalRangeHigh: 'Printed high as entered', status: 'Status', rangeSource: 'Range used',
+  dose: 'Dose', severity: 'Severity', text: 'Text', note: 'Note', originalText: 'Original wording', kind: 'Kind', originalName: 'File name',
+  mime: 'File type', size: 'File size (bytes)',
 };
 export const groupName = (g) => NAMES[g.type]?.[g.out ? 0 : 1] ?? (g.out ? g.type : `${g.type} (incoming)`);
 // Signed causal links get their own colour (and dash for "lowers"), so they read apart without the label.
@@ -174,11 +185,31 @@ export function showGraph(svgBox, legend, details) {
     return ul;
   }
 
-  function showDetails({ node, groups, meshes, ranges }) {
+  function showDetails({ node, groups, meshes, ranges, latest }) {
     const p = node.properties;
     const dl = el('dl');
     const row = (k, v, cls) => dl.append(el('dt', k), el('dd', String(v), cls));
-    const seed = p.source === 'seed';
+    const seed = p.source === 'seed', mine = p.source === 'user';
+    // A marker: the user's latest result on or before the as-of date.
+    if (node.labels.includes('Marker')) {
+      const when = asOf.date === today() ? 'today' : asOf.date;
+      if (latest) {
+        const dd = el('dd');
+        const b = el('button', valueWithUnit(latest), 'link');
+        b.addEventListener('click', () => select(latest.eid, 'graph'));
+        const report = latest.rangeSource === 'report';
+        dd.append(b, ` on ${latest.date} · `, el('span', statusText(latest.status, report ? latest.rangeLow : latest.appliedLow, report ? latest.rangeHigh : latest.appliedHigh, latest.unit), `status ${latest.status}`),
+          latest.rangeSource === 'report' ? el('span', ' (range printed on the report)', 'muted') : '');
+        dl.append(el('dt', `Your latest (as of ${when})`), dd);
+      } else row(`Your latest (as of ${when})`, 'No result recorded', 'muted');
+    }
+    if (mine && node.labels.includes('Document') && p.path) {
+      const a = el('a', 'Open the file');
+      a.href = `/api/documents/${encodeURIComponent(p.id)}/file`;
+      a.target = '_blank'; a.rel = 'noopener';
+      const dd = el('dd'); dd.append(a);
+      dl.append(el('dt', 'File'), dd);
+    }
     if (typeof p.fma === 'string') row(idLabel(p.fma), p.fma);
     row('Type', node.labels.join(', '));
     if (p.aliases?.length) row('Also called', p.aliases.join(', '));
@@ -186,8 +217,17 @@ export function showGraph(svgBox, legend, details) {
     if (p.panel) row('Test group', p.panel);
     if (p.class) row('Class', p.class);
     if (p.sex) row('Applies to', `${p.sex} bodies only`);
-    const skip = new Set(['name', 'fma', 'shared', 'source', 'description', 'aliases', 'unit', 'altUnit', 'altFactor', 'panel', 'class', 'sex']);
-    for (const [k, v] of Object.entries(p)) if (!skip.has(k)) row(k === 'id' ? 'Id' : k, typeof v === 'object' ? JSON.stringify(v) : v);
+    if (p.otherSex) row('Note', 'Kept for your earlier records: does not apply to your current sex.', 'shared');
+    if (p.notInBody) row('Note', 'Kept for your records: this part is not in the current 3D body.', 'shared');
+    const skip = new Set(['name', 'fma', 'shared', 'source', 'description', 'aliases', 'unit', 'altUnit', 'altFactor', 'panel', 'class', 'sex', 'otherSex', 'notInBody', 'path', 'sha256']);
+    // A result: its value with the unit (both units when converted) and its status in words with the range used.
+    if (mine && node.labels.includes('Result')) {
+      const report = p.rangeSource === 'report';
+      row('Result', valueWithUnit(p));
+      row('Status', statusText(p.status, report ? p.rangeLow : p.appliedLow, report ? p.rangeHigh : p.appliedHigh, p.unit));
+      for (const k of ['value', 'valueText', 'originalValue', 'originalUnit', 'status', 'appliedLow', 'appliedHigh']) skip.add(k);
+    }
+    for (const [k, v] of Object.entries(p)) if (!skip.has(k)) row(Object.hasOwn(FRIENDLY, k) ? FRIENDLY[k] : k === 'id' ? 'Id' : k, typeof v === 'object' ? JSON.stringify(v) : v);
     if (ranges) rangeRows(ranges, dl);
     if (meshes.count) {
       const on = meshes.shownOn?.length ? `, shown on: ${meshes.shownOn.slice(0, 4).join(', ')}${meshes.shownOn.length > 4 ? ` and ${meshes.shownOn.length - 4} more` : ''}` : '';
@@ -196,6 +236,7 @@ export function showGraph(svgBox, legend, details) {
     if (meshes.shared) row('Model', meshes.shared === meshes.count ? 'Shared model (male-derived, fitted to this body)' : `${meshes.shared} of ${meshes.count} parts are the shared (male-derived) model`, 'shared');
     const title = el('h2', nameOf(node));
     if (seed) title.append(' ', el('span', 'AI-drafted, unverified', 'badge'));
+    if (mine) title.append(' ', el('span', 'Your data', 'badge user'));
     const parts = [title];
     if (p.description) parts.push(el('p', p.description, 'description'));
     parts.push(dl);
@@ -222,7 +263,7 @@ export function showGraph(svgBox, legend, details) {
     const forId = current;
     if (!section || !forId) return;
     try {
-      const full = await getJson(`/api/node?id=${encodeURIComponent(forId)}&type=${encodeURIComponent(g.type)}&dir=${g.out ? 'out' : 'in'}`);
+      const full = await getJson(`/api/node?id=${encodeURIComponent(forId)}&type=${encodeURIComponent(g.type)}&dir=${g.out ? 'out' : 'in'}&asOf=${asOf.date}`);
       if (forId !== current || !section.isConnected) return; // the selection moved on meanwhile
       const all = full.groups[0];
       const note = all && all.total > all.nodes.length ? el('li', `Showing the first ${all.nodes.length}.`, 'muted') : null;
@@ -233,7 +274,10 @@ export function showGraph(svgBox, legend, details) {
     }
   }
 
-  selection.addEventListener('change', async ({ detail: { id } }) => {
+  // The as-of date (or the records) changed: redraw the same node with its records as of that date.
+  asOf.addEventListener('change', () => { if (current) load(current); });
+  selection.addEventListener('change', ({ detail: { id } }) => load(id));
+  async function load(id) {
     const mine = ++request;
     current = id;
     if (!id) {
@@ -244,12 +288,14 @@ export function showGraph(svgBox, legend, details) {
       return;
     }
     try {
-      const [data] = await Promise.all([getJson(`/api/node?id=${encodeURIComponent(id)}`), schemaLabels]);
+      const [data] = await Promise.all([getJson(`/api/node?id=${encodeURIComponent(id)}&asOf=${asOf.date}`), schemaLabels]);
       if (mine !== request) return;
       draw(data);
       showDetails(data);
     } catch (err) {
-      if (mine === request) { last = null; svgBox.replaceChildren(el('p', err.message, 'hint')); }
+      if (mine !== request) return;
+      if (err.status === 404) return select(null); // e.g. the selected record was just deleted
+      last = null; svgBox.replaceChildren(el('p', err.message, 'hint'));
     }
-  });
+  }
 }

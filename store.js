@@ -77,27 +77,32 @@ const SEARCH_PROPS = ['name', 'aliases', 'class']; // class: a medication's drug
 export function ensureIndexes(conn) {
   conn.query('CREATE INDEX structure_fma IF NOT EXISTS FOR (s:Structure) ON (s.fma)');
   conn.query('CREATE INDEX mesh_id IF NOT EXISTS FOR (m:Mesh) ON (m.id)');
-  for (const l of [...KNOWLEDGE_LABELS, 'Range']) conn.query(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`);
+  for (const l of [...KNOWLEDGE_LABELS, 'Range', 'Record', 'Document']) conn.query(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`);
   const ft = conn.query("SHOW INDEXES YIELD name, labelsOrTypes, properties WHERE name = 'node_name' RETURN labelsOrTypes, properties").rows[0];
   const same = (a, b) => JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...b].sort());
   if (ft && (!same(ft.labelsOrTypes, SEARCH_LABELS) || !same(ft.properties, SEARCH_PROPS))) conn.query('DROP INDEX node_name');
   conn.query(`CREATE FULLTEXT INDEX node_name IF NOT EXISTS FOR (n:${SEARCH_LABELS.join('|')}) ON EACH [${SEARCH_PROPS.map((p) => 'n.' + p).join(', ')}]`);
 }
 
+// Structures, meshes and WITHIN links from an atlas. No transaction of its own.
+export function buildAnatomy(conn, atlas) {
+  const edges = hierarchy(atlas);
+  conn.query('UNWIND $rows AS r CREATE (:Structure {fma: r.id, name: r.name})',
+    { rows: atlas.concepts.map((c) => ({ id: c.id, name: c.name })) });
+  conn.query(`UNWIND $rows AS r MATCH (s:Structure {fma: r.conceptId})
+    CREATE (m:Mesh {id: r.id, name: r.name, system: r.system})-[:DEPICTS]->(s)
+    SET m.shared = r.shared`,
+    { rows: atlas.parts.map((p) => ({ id: p.id, name: p.name, system: p.system, conceptId: p.conceptId, shared: p.shared === true })) });
+  conn.query(`UNWIND $rows AS r MATCH (c:Structure {fma: r.child}), (p:Structure {fma: r.parent})
+    CREATE (c)-[:WITHIN]->(p)`, { rows: edges });
+}
+
 export function buildStore(conn, profile, atlas = readAtlas(profile.sex)) {
   ensureIndexes(conn);
-  const edges = hierarchy(atlas);
   conn.begin();
   try {
     if (getProfile(conn)) throw Object.assign(new Error('A profile already exists.'), { status: 409 });
-    conn.query('UNWIND $rows AS r CREATE (:Structure {fma: r.id, name: r.name})',
-      { rows: atlas.concepts.map((c) => ({ id: c.id, name: c.name })) });
-    conn.query(`UNWIND $rows AS r MATCH (s:Structure {fma: r.conceptId})
-      CREATE (m:Mesh {id: r.id, name: r.name, system: r.system})-[:DEPICTS]->(s)
-      SET m.shared = r.shared`,
-      { rows: atlas.parts.map((p) => ({ id: p.id, name: p.name, system: p.system, conceptId: p.conceptId, shared: p.shared === true })) });
-    conn.query(`UNWIND $rows AS r MATCH (c:Structure {fma: r.child}), (p:Structure {fma: r.parent})
-      CREATE (c)-[:WITHIN]->(p)`, { rows: edges });
+    buildAnatomy(conn, atlas);
     loadKnowledge(conn, profile.sex);
     conn.query('CREATE (:Profile {sex: $sex, birthDate: date($birthDate), createdAt: datetime(), seedVersion: $seedVersion})', { ...profile, seedVersion: SEED_VERSION });
     conn.commit();
@@ -137,15 +142,19 @@ export const REL_TYPE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 
 // One node with its relationships grouped by (type, direction): the first `limit` neighbours of each
 // group by name, plus the group's total. With `only` = {type, out}, just that group.
-export function getNode(conn, id, { limit = 12, only = null } = {}) {
+// With `asOf` (YYYY-MM-DD), personal neighbours are limited to that date: results, findings and documents dated on or
+// before it, takings and episodes active on it.
+export const AS_OF = (m) => `(NOT (${m}:Record OR ${m}:Document) OR $asOf IS NULL OR CASE WHEN ${m}:Taking OR ${m}:Episode
+  THEN ${m}.start <= date($asOf) AND (${m}.end IS NULL OR ${m}.end >= date($asOf)) ELSE ${m}.date <= date($asOf) END)`;
+export function getNode(conn, id, { limit = 12, only = null, asOf = null } = {}) {
   const node = conn.query('MATCH (n) WHERE elementId(n) = $id RETURN n', { id }).rows[0]?.n;
   if (!node) return null;
   const groups = conn.query(`MATCH (n) WHERE elementId(n) = $id
-    MATCH (n)-[r]-(m) WHERE $type IS NULL OR (type(r) = $type AND (startNode(r) = n) = $out)
+    MATCH (n)-[r]-(m) WHERE ($type IS NULL OR (type(r) = $type AND (startNode(r) = n) = $out)) AND ${AS_OF('m')}
     WITH type(r) AS type, startNode(r) = n AS out, m, r.how AS how, r.loop AS loop ORDER BY coalesce(m.name, '')
     WITH type, out, count(m) AS total, collect({m: m, how: how, loop: loop})[0..$limit] AS ms
     RETURN type, out, total, [x IN ms | {id: elementId(x.m), labels: labels(x.m), name: x.m.name, how: x.how, loop: x.loop}] AS nodes
-    ORDER BY type, out DESC`, { id, limit, type: only?.type ?? null, out: only?.out ?? null }).rows;
+    ORDER BY type, out DESC`, { id, limit, type: only?.type ?? null, out: only?.out ?? null, asOf }).rows;
   const meshes = coveredMeshes(conn, id);
   const shownOn = node.labels.some((l) => KNOWLEDGE_LABELS.includes(l)) ? conn.query(`${ANCHORS} RETURN [a IN anchors | a.name] AS names`, { id }).rows[0].names : [];
   return { node: plain(node), groups, meshes: { count: meshes.length, shared: meshes.filter((m) => m.shared).length, shownOn } };
@@ -164,6 +173,9 @@ const ANCHORS = `MATCH (n) WHERE elementId(n) = $id
     WITH n, direct, collect(DISTINCT i) AS indirect
     WITH n, CASE WHEN n:Structure THEN [n] WHEN size(direct) > 0 THEN direct ELSE indirect END AS anchors`;
 export function coveredMeshes(conn, id) {
+  // A personal record or document is shown where what it is about is shown.
+  const about = conn.query('MATCH (r) WHERE elementId(r) = $id AND (r:Record OR r:Document) MATCH (r)-[:OF|SHOWS]->(t) RETURN elementId(t) AS t', { id }).rows;
+  if (about.length) return [...new Map(about.flatMap((a) => coveredMeshes(conn, a.t)).map((m) => [m.id, m])).values()];
   return conn.query(`${ANCHORS}
     UNWIND CASE WHEN size(anchors) = 0 THEN [null] ELSE anchors END AS a
     OPTIONAL MATCH (a)<-[:WITHIN*0..]-(:Structure)<-[:DEPICTS]-(m:Mesh)
@@ -178,15 +190,17 @@ export function searchQuery(text) {
   return words.length ? words.map((w) => w + '*').join(' AND ') : null;
 }
 
-export function search(conn, text, limit = 12) {
+// `labels`: only nodes with one of these labels (the record pickers ask for markers, medications…).
+export function search(conn, text, limit = 12, labels = null) {
   const query = searchQuery(text);
   if (!query) return [];
   // An exact name or alias ("ALT", "Hb", "stomach") comes first, then by score and shortest name.
   const exact = String(text).trim().toLowerCase();
   return conn.query(`CALL db.index.fulltext.queryNodes('node_name', $query) YIELD node, score
+    WHERE $labels IS NULL OR any(l IN labels(node) WHERE l IN $labels)
     WITH node, score, toLower(node.name) = $exact OR $exact IN [a IN coalesce(node.aliases, []) | toLower(a)] AS hit
     RETURN elementId(node) AS id, labels(node) AS labels, node.name AS name
-    ORDER BY CASE WHEN hit THEN 0 ELSE 1 END, score DESC, size(node.name), CASE WHEN node:Mesh THEN 1 ELSE 0 END, CASE WHEN node:Marker THEN 0 ELSE 1 END, node.name LIMIT $limit`, { query, limit, exact }).rows;
+    ORDER BY CASE WHEN hit THEN 0 ELSE 1 END, score DESC, size(node.name), CASE WHEN node:Mesh THEN 1 ELSE 0 END, CASE WHEN node:Marker THEN 0 ELSE 1 END, node.name LIMIT $limit`, { query, limit, exact, labels }).rows;
 }
 
 export function schema(conn) {

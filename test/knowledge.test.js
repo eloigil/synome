@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { openStore, buildStore, readAtlas, search, coveredMeshes, getNode } from '../store.js';
 import { compileSeed, SEED, SEED_VERSION, pickRange, ageOn, rangeText, markerRanges, refreshKnowledge, ensureKnowledge, loadKnowledge } from '../knowledge.js';
 import { createServer } from '../server.js';
+import { saveRecords, createDocument } from '../records.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'synome-knowledge-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -332,13 +333,21 @@ test('a seed refresh keeps anatomy, profile and non-seed nodes, and re-attaches 
     CREATE (r:Result {source: 'personal', value: 8, unit: 'µg/L'})-[:RESULT_OF {on: date('2026-01-02'), note: 'fasting'}]->(m)
     CREATE (z)-[:MENTIONED_WITH {source: 'ai', reason: 'test'}]->(i)
     CREATE (:Note {source: 'ai', name: 'liver note'})-[:ABOUT]->(s)`);
+  // Real personal records (feature 5): a result, a medication taken, from a document.
+  const doc = createDocument(conn, path.join(tmp, 'refresh.rl'), { kind: 'lab-report', date: '2026-01-02', text: 'Ferritin 8 µg/L' }).documents[0].id;
+  const recIds = saveRecords(conn, { documentId: doc, rows: [{ kind: 'result', name: 'ferritin', value: 8, unit: 'µg/L', date: '2026-01-02' },
+    { kind: 'taking', name: 'omeprazole', dose: '20 mg', start: '2026-01-01' }] }).saved;
   conn.query("MATCH (p:Profile) SET p.seedVersion = 'old'");
   assert.equal(ensureKnowledge(conn), true);
+  assert.deepEqual(conn.query(`MATCH (d:Document {id: $doc})<-[:FROM]-(r:Record)-[:OF {source: 'user'}]->(t) WHERE r.id IN $ids
+    RETURN t.id AS t, t.source AS s ORDER BY t`, { ids: recIds, doc }).rows, [{ t: 'marker:ferritin', s: 'seed' }, { t: 'medication:omeprazole', s: 'seed' }]);
+  assert.equal(conn.query("MATCH (r:Result {status: 'low', rangeSource: 'graph'}) RETURN count(r) AS n").rows[0].n, 1);
   assert.equal(ensureKnowledge(conn), false); // now current
   assert.equal(one(conn, "MATCH (n) WHERE n.source = 'seed' RETURN count(n) AS n"), before);
   assert.notEqual(eidOf(conn, 'marker:ferritin'), oldFerritin, 'seed nodes were recreated');
   assert.equal(anatomy(), anatomyBefore); // anatomy and profile untouched
   assert.equal(one(conn, "MATCH (n) WHERE n.source IN ['personal', 'ai'] RETURN count(n) AS n"), 2); // the Result and the Note survive
+  assert.equal(one(conn, "MATCH (n) WHERE n.source = 'user' RETURN count(n) AS n"), 3); // two records and their document
   const kept = conn.query("MATCH (:Result {value: 8})-[r:RESULT_OF]->(m:Marker) RETURN m.id AS id, r.note AS note, toString(r.on) AS on").rows;
   assert.deepEqual(kept, [{ id: 'marker:ferritin', note: 'fasting', on: '2026-01-02' }]);
   assert.equal(rels("MATCH (:Symptom {id: 'symptom:restless-legs'})-[r:MENTIONED_WITH {reason: 'test'}]->(:Molecule {id: 'molecule:iron'}) RETURN count(r) AS n"), 1);

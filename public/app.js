@@ -3,7 +3,9 @@ import { select } from './selection.js';
 import { showBody } from './body.js';
 import { showGraph } from './graph.js';
 import { setupConsole } from './console.js';
-import { el, getJson as api } from './util.js';
+import { setupRecords } from './records.js';
+import { asOf, setAsOf, recordsChanged, today } from './time.js';
+import { el, getJson as api, postJson, flash } from './util.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -89,18 +91,113 @@ function setupSearch(input, list) {
   input.addEventListener('blur', () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); });
 }
 
+// Graph | My records tabs on the right pane.
+function setupTabs() {
+  const tabs = { graph: $('tab-graph'), records: $('tab-records') };
+  const show = (name) => {
+    for (const [k, b] of Object.entries(tabs)) {
+      b.setAttribute('aria-selected', String(k === name));
+      $(b.getAttribute('aria-controls')).hidden = k !== name;
+    }
+  };
+  for (const [k, b] of Object.entries(tabs)) b.addEventListener('click', () => show(k));
+  return show;
+}
+
+// The "as of" slider: from the first record (or birth) to today, one step per day; a date input and Today button.
+function setupTime(birthDate) {
+  const range = $('asof-range'), input = $('asof-date');
+  const day = (d) => Date.UTC(...d.split('-').map((x, i) => Number(x) - (i === 1 ? 1 : 0))) / 864e5;
+  const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+  const sync = () => {
+    const first = asOf.state?.first && asOf.state.first > birthDate ? asOf.state.first : birthDate;
+    range.min = day(first); range.max = day(today());
+    range.value = day(asOf.date);
+    input.value = asOf.date; input.min = birthDate; input.max = today();
+    range.setAttribute('aria-valuetext', asOf.date);
+  };
+  range.addEventListener('input', () => { asOf.date = iso(Number(range.value)); input.value = asOf.date; setAsOf(asOf.date); });
+  input.addEventListener('change', () => { if (input.value) setAsOf(input.value < birthDate ? birthDate : input.value); });
+  $('asof-today').addEventListener('click', () => setAsOf(today()));
+  asOf.addEventListener('change', sync);
+  sync();
+  $('time').hidden = false;
+}
+
+// Change sex or birth date: check first (what happens to the records), then apply, then reload the page.
+function setupProfileChange(me) {
+  const dialog = $('profile-dialog'), form = dialog.querySelector('form');
+  const apply = form.querySelector('button[type=submit]'), plan = $('plan'), error = dialog.querySelector('.err');
+  const confirmBox = dialog.querySelector('.reset-confirm');
+  const input = () => ({ sex: form.sex.value, birthDate: form.birthDate.value, mode: form.mode.value, confirm: form.confirm.value });
+  const stale = () => { apply.disabled = true; plan.replaceChildren(); error.textContent = ''; confirmBox.hidden = form.mode.value !== 'reset'; };
+  form.addEventListener('input', stale);
+  $('edit-profile').addEventListener('click', () => {
+    form.reset();
+    form.sex.value = me.sex; form.birthDate.value = me.birthDate;
+    const d = new Date();
+    form.birthDate.max = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).toLocaleDateString('en-CA');
+    stale();
+    dialog.showModal();
+  });
+  dialog.querySelector('.cancel').addEventListener('click', () => dialog.close());
+  dialog.querySelector('.check').addEventListener('click', async () => {
+    error.textContent = '';
+    try {
+      const p = await postJson('/api/profile/change', { ...input(), dryRun: true });
+      const list = (title, items) => { const box = el('div'); box.append(el('b', title)); const ul = el('ul'); for (const i of items.slice(0, 12)) ul.append(el('li', i)); if (items.length > 12) ul.append(el('li', `and ${items.length - 12} more`)); box.append(ul); return box; };
+      const parts = [el('p', `From ${p.from.sex}, born ${p.from.birthDate} to ${p.to.sex}, born ${p.to.birthDate}. You have ${p.records} record(s) and ${p.documents} document(s).`)];
+      const keep = form.mode.value === 'keep';
+      if (keep && p.otherSex.length) parts.push(list('These records point at things the new body does not have. They are kept and flagged:', p.otherSex));
+      if (keep && p.beforeBirth.length) parts.push(list('These are dated before the new birth date. Correct them first, or reset:', p.beforeBirth));
+      parts.push(el('p', keep ? 'Results judged against the graph\'s range are re-checked for the new sex and age.' : 'Reset deletes every record and document. Their files are deleted from disk too, except those that one of the last 3 store backups still uses.', keep ? 'muted' : 'err'));
+      plan.replaceChildren(...parts);
+      apply.disabled = keep && p.beforeBirth.length > 0;
+    } catch (err) { error.textContent = err.message; }
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    apply.disabled = true;
+    apply.textContent = 'Rebuilding…';
+    try {
+      const r = await postJson('/api/profile/change', input());
+      if (r.unchanged) {
+        plan.replaceChildren(el('p', 'Nothing to change: this is already your sex and birth date.'));
+        apply.textContent = 'Apply';
+        return;
+      }
+      const message = `Profile changed. A backup of the previous store was saved next to your store file as ${r.backup}. ${r.recomputed.changed} result status(es) changed.`;
+      plan.replaceChildren(el('p', `${message} Reloading…`));
+      flash(message);
+      try { sessionStorage.setItem('synome-flash', message); } catch {}
+      setTimeout(() => location.reload(), 2500);
+    } catch (err) {
+      error.textContent = `${err.message} Nothing was changed.`;
+      apply.textContent = 'Apply';
+      apply.disabled = false;
+    }
+  });
+}
+
 try {
   const { profile } = await api('/api/profile');
   const me = profile ?? await askProfile();
   $('who').textContent = `${me.sex}, born ${me.birthDate}`;
   $('note').hidden = me.sex !== 'female';
   showGraph($('graph'), $('legend'), $('details'));
+  const showTab = setupTabs();
+  setupRecords($('records-pane'), { showTab, docDialog: $('doc-dialog') });
+  setupTime(me.birthDate);
+  setupProfileChange(me);
+  $('edit-profile').hidden = false;
+  recordsChanged(); // first state of the person (today)
+  try { const m = sessionStorage.getItem('synome-flash'); if (m) { sessionStorage.removeItem('synome-flash'); flash(m); } } catch {}
   setupSearch($('search'), $('search-results'));
   const openConsole = setupConsole($('console'));
   $('open-console').addEventListener('click', openConsole);
   $('open-console').hidden = false;
   $('search').disabled = false;
-  await showBody($('view'), $('systems'), `/models/${me.sex}/`);
+  await showBody($('view'), $('systems'), `/models/${me.sex}/`, $('tint'));
   $('status').remove();
 } catch (err) {
   $('status').textContent = err.message;

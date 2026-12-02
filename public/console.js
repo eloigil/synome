@@ -54,6 +54,27 @@ WITH x, length(p) AS hops,
      reduce(s = 1, r IN relationships(p) | s * CASE type(r) WHEN 'RAISES' THEN 1 ELSE -1 END) AS sign
 RETURN labels(x)[0] AS type, x.name AS cause, CASE sign WHEN 1 THEN 'raises' ELSE 'lowers' END AS effect, min(hops) AS hops
 ORDER BY hops, type, cause`],
+  ['My records', `// Your own records (source: 'user'), newest first, with what each is about
+MATCH (r:Record)
+OPTIONAL MATCH (r)-[:OF]->(t)
+RETURN labels(r)[0] AS kind, coalesce(r.date, r.start) AS date, r.name AS record, t.name AS about
+ORDER BY date DESC LIMIT 100`],
+  ['My abnormal results → my symptoms', `// Results outside their range, and causal paths (up to 4 steps) from what they measure to symptoms or
+// conditions you have recorded. Possible links to discuss with a doctor, not a diagnosis.
+MATCH (r:Result)-[:OF]->(m:Marker) WHERE r.status IN ['low', 'high']
+MATCH (m)-[:MEASURES]->(x)
+MATCH (e:Episode)-[:OF]->(s)
+MATCH p = (x)-[:RAISES|LOWERS]->{1,4}(s)
+WHERE all(n IN nodes(p) WHERE single(y IN nodes(p) WHERE y = n))
+RETURN r.name AS result, s.name AS recorded, [n IN nodes(p) | n.name] AS path
+ORDER BY length(p) LIMIT 30`],
+  ['Latest result per marker', `// Your latest result for each marker on or before a date (change the date)
+WITH date('2026-12-31') AS asOf
+MATCH (r:Result)-[:OF]->(m:Marker) WHERE r.date <= asOf
+WITH m, r ORDER BY r.date DESC
+WITH m, collect(r)[0] AS latest
+RETURN m.name AS marker, latest.value AS value, latest.unit AS unit, latest.date AS date, latest.status AS status
+ORDER BY marker`],
   ['Causes of fatigue', `// Trace back: conditions whose causal paths (up to 4 steps) raise fatigue
 MATCH p = (c:Condition)-[:RAISES|LOWERS]->{1,4}(:Symptom {id: 'symptom:fatigue'})
 WHERE all(n IN nodes(p) WHERE single(y IN nodes(p) WHERE y = n))

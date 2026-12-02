@@ -11,7 +11,7 @@
 } }
 </script>
 <style>
-  :root { color-scheme: dark; --bg: #0f1114; --panel: #1b1f25; --line: #2c323b; --text: #e6e8eb; --muted: #9aa3ad; --accent: #ffe14d; --raises: #5fd08a; --lowers: #ff8a7a; }
+  :root { color-scheme: dark; --bg: #0f1114; --panel: #1b1f25; --line: #2c323b; --text: #e6e8eb; --muted: #9aa3ad; --accent: #ffe14d; --raises: #5fd08a; --lowers: #ff8a7a; --bad: #ff6b5e; --user: #8fd0ff; --tint: #ff7a3c; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
   body { display: grid; grid-template-rows: auto 1fr auto; }
@@ -33,7 +33,7 @@
   #systems label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
   #status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
-  #graph-pane { display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 42%); min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+  #graph-pane { display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 42%); min-height: 0; }
   #graph { min-height: 0; display: grid; }
   #graph svg { width: 100%; height: 100%; }
   /* A halo in the pane colour keeps labels readable where edges cross them. */
@@ -110,29 +110,105 @@
   button { background: var(--accent); color: #111; border: 0; font-weight: 600; cursor: pointer; }
   button:disabled { opacity: .6; cursor: wait; }
   #form-error { color: #ff7a6b; min-height: 1.4em; margin: 0; }
+  /* time, tabs, records */
+  .time { display: flex; gap: 6px; align-items: center; }
+  .time input[type=range] { width: 160px; }
+  .time .later { color: var(--accent); font-size: 12px; }
+  button.secondary, .chip, button.icon { background: var(--bg); color: var(--text); border: 1px solid var(--line); font-weight: normal; }
+  #right { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+  .tabs { display: flex; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--line); }
+  .tabs button { background: none; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-weight: 600; }
+  .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
+  #records-pane { overflow: auto; padding: 10px 16px; min-height: 0; }
+  #records-pane[hidden], #graph-pane[hidden] { display: none; }
+  .toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
+  table.list { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.list th, table.list td { text-align: left; vertical-align: top; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+  table.list th { color: var(--muted); font-weight: 600; }
+  table.list tr.later { opacity: .5; }
+  #records-pane h3 { margin: 14px 0 4px; font-size: 14px; }
+  .actions { white-space: nowrap; }
+  .actions a { color: var(--text); }
+  .doc-text { white-space: pre-wrap; margin: 4px 0; }
+  .status { font-weight: 600; }
+  .status.low, .status.high, .bad b, .bad { color: var(--bad); }
+  .status.normal, .ok b { color: var(--raises); }
+  .status.unknown { color: var(--muted); }
+  .badge.user { background: var(--user); }
+  .err { color: var(--bad); }
+  .warn { color: var(--accent); }
+  .small { font-size: 12px; }
+  dialog.confirm { width: min(1240px, 97vw); max-height: 92vh; padding: 0; }
+  dialog.confirm[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .confirm-head { padding: 14px 18px 0; } .confirm-head h2 { margin: 0; font-size: 17px; } .confirm-head p { margin: 4px 0 0; }
+  .adders { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 18px; }
+  .confirm-body { overflow: auto; padding: 0 18px; min-height: 120px; }
+  .confirm-body h3 { margin: 10px 0 4px; font-size: 14px; }
+  .confirm-foot { display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 10px 18px; border-top: 1px solid var(--line); }
+  .confirm-foot span { margin-right: auto; }
+  table.rows { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.rows th { text-align: left; color: var(--muted); font-weight: 600; padding: 2px 4px; white-space: nowrap; }
+  table.rows td { padding: 3px 4px; vertical-align: top; }
+  table.rows tr.msg td { padding: 0 4px 8px 28px; font-size: 12px; border-bottom: 1px solid var(--line); }
+  table.rows tr.msg td > * { display: block; }
+  table.rows tr.abnormal td:first-child { box-shadow: inset 3px 0 var(--bad); }
+  table.rows tr.has-error td:first-child { box-shadow: inset 3px 0 var(--bad); }
+  table.rows input, table.rows select, table.rows textarea, #doc-dialog input, #doc-dialog select, #doc-dialog textarea, #profile-dialog input[type=text] {
+    font: inherit; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); max-width: 100%; }
+  table.rows textarea { width: 220px; }
+  table.rows details textarea { display: block; margin-top: 4px; }
+  table.rows input[aria-invalid=true] { border-color: var(--bad); }
+  .out { min-width: 130px; } .out.bad { color: var(--bad); }
+  .implausible { color: #fff; background: #a3261b; padding: 2px 6px; border-radius: 3px; display: inline-block; }
+  dialog.ask .buttons, .dialog-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+  #doc-dialog, #profile-dialog { width: min(520px, 94vw); }
+  #doc-dialog textarea { width: 100%; min-height: 90px; }
+  #tint { position: absolute; left: 10px; bottom: 10px; max-width: 60%; padding: 6px 10px; background: rgb(27 31 37 / .85); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+  #tint .swatch { background: var(--tint); }
+  #flash { flex-basis: 100%; margin: 0; padding: 4px 10px; border-radius: 4px; background: rgb(95 208 138 / .15); color: var(--text); font-size: 13px; }
+  .flag { font-size: 11px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); white-space: nowrap; }
+  .confirm-split { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; min-height: 0; overflow: hidden; }
+  .confirm-split .confirm-body { overflow: auto; }
+  .confirm-side { overflow: auto; padding: 0 18px 0 0; font-size: 13px; } .confirm-side h3 { margin: 10px 0 4px; font-size: 14px; }
+  #plan ul { margin: 4px 0; padding-left: 18px; }
   @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); } }
-  @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } #graph-pane { border-left: 0; border-top: 1px solid var(--line); } #console[open] { grid-template-columns: 1fr; } #console .schema { display: none; } }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } #right { border-left: 0; border-top: 1px solid var(--line); } #console[open] { grid-template-columns: 1fr; } #console .schema { display: none; } }
 </style>
 </head>
 <body>
 <header>
   <h1>Synome</h1>
   <span id="who"></span>
+  <button id="edit-profile" class="secondary" type="button" hidden>Change profile</button>
   <div class="search">
     <input id="search" type="search" placeholder="Search, e.g. stomach, ALT, omeprazole" aria-label="Search the graph by name" autocomplete="off"
       role="combobox" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list" maxlength="200" disabled>
     <ul id="search-results" role="listbox" hidden></ul>
   </div>
+  <div class="time" id="time" hidden>
+    <label for="asof-date">As of</label>
+    <input id="asof-range" type="range" min="0" max="0" value="0" step="1" aria-label="As of date">
+    <input id="asof-date" type="date" required>
+    <button id="asof-today" class="secondary" type="button">Today</button>
+  </div>
   <button id="open-console" type="button" hidden>Query console</button>
+  <p id="flash" role="status" aria-live="polite" hidden></p>
   <span id="note" hidden>Female body: skin, breasts, organs, brain, spine, sacrum and leg bones are female; the rest of the skeleton (including the hip bones), most muscles, some vessels and a few organs are a shared (male-derived) model fitted to her shape.</span>
 </header>
 <main>
-  <div id="view"><div id="systems" aria-label="Show or hide body systems"></div><div id="status">Loading…</div></div>
-  <section id="graph-pane" aria-label="Graph">
-    <div id="graph"><p class="hint">Click a body part or search to explore its graph neighbourhood.<br>Untick systems (skin, muscles) to reach inner parts.</p></div>
-    <div id="legend"></div>
-    <div id="details" aria-live="polite"></div>
-  </section>
+  <div id="view"><div id="systems" aria-label="Show or hide body systems"></div><div id="status">Loading…</div><div id="tint" hidden></div></div>
+  <div id="right">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-graph" aria-controls="graph-pane" aria-selected="true">Graph</button>
+      <button type="button" role="tab" id="tab-records" aria-controls="records-pane" aria-selected="false">My records</button>
+    </div>
+    <section id="graph-pane" role="tabpanel" aria-labelledby="tab-graph">
+      <div id="graph"><p class="hint">Click a body part or search to explore its graph neighbourhood.<br>Untick systems (skin, muscles) to reach inner parts.</p></div>
+      <div id="legend"></div>
+      <div id="details" aria-live="polite"></div>
+    </section>
+    <section id="records-pane" role="tabpanel" aria-labelledby="tab-records" hidden></section>
+  </div>
 </main>
 <footer>
   The biology in this app is AI-drafted and unverified. Nothing here is medical advice.
@@ -153,6 +229,41 @@
     <label>Birth date<br><input type="date" name="birthDate" required min="1900-01-01"></label>
     <p id="form-error" role="alert"></p>
     <button type="submit">Build my graph</button>
+  </form>
+</dialog>
+
+<dialog id="doc-dialog" aria-label="Add a document">
+  <form>
+    <h2 style="margin:0">Add a document</h2>
+    <p class="muted" style="margin:0">The file is copied into the files folder next to your store, on this computer. Nothing is read automatically: you type the values next.</p>
+    <label>Kind<br><select name="kind"></select></label>
+    <label>Date on the document<br><input type="date" name="date" required min="1900-01-01"></label>
+    <label>File (PDF, JPEG, PNG, WebP or plain text, up to <span class="max-file"></span>)<br><input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.csv,.md,application/pdf,image/jpeg,image/png,image/webp,text/*"></label>
+    <label>Text (optional: paste the report, e.g. the radiologist's wording)<br><textarea name="text" maxlength="50000"></textarea></label>
+    <label>Body part it shows (optional)<br><input name="part" list="doc-parts" autocomplete="off" maxlength="200" placeholder="e.g. femur"><datalist id="doc-parts"></datalist></label>
+    <label><input type="checkbox" name="addRows" checked> Then add rows by hand from this document</label>
+    <p class="err" role="alert"></p>
+    <div class="dialog-buttons"><button type="button" class="cancel secondary">Cancel</button><button type="submit">Save document</button></div>
+  </form>
+</dialog>
+
+<dialog id="profile-dialog" aria-label="Change profile">
+  <form>
+    <h2 style="margin:0">Change profile</h2>
+    <p class="muted" style="margin:0">Changing sex or birth date rebuilds the body knowledge and normal ranges (and the 3D body when sex changes). A backup copy of the store is made first.</p>
+    <fieldset><legend>Sex</legend>
+      <label><input type="radio" name="sex" value="male" required> Male</label>
+      <label><input type="radio" name="sex" value="female"> Female</label>
+    </fieldset>
+    <label>Birth date<br><input type="date" name="birthDate" required min="1900-01-01"></label>
+    <fieldset><legend>Your records</legend>
+      <label><input type="radio" name="mode" value="keep" checked> Keep them</label>
+      <label><input type="radio" name="mode" value="reset"> Reset (delete them)</label>
+    </fieldset>
+    <label class="reset-confirm" hidden>To delete all your records and documents, type <b>delete my records</b>. Their files are deleted from disk too, except those a kept store backup still uses<br><input type="text" name="confirm" autocomplete="off"></label>
+    <div id="plan" aria-live="polite"></div>
+    <p class="err" role="alert"></p>
+    <div class="dialog-buttons"><button type="button" class="cancel secondary">Cancel</button><button type="button" class="check secondary">Check</button><button type="submit" disabled>Apply</button></div>
   </form>
 </dialog>
 

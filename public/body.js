@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { selection, select } from './selection.js';
+import { asOf } from './time.js';
 import { el, fetchOk, getJson } from './util.js';
 
 const COLORS = {
@@ -11,7 +12,7 @@ const COLORS = {
   endocrine: 0x8fbf6a, lymphatic: 0x7bc4b8, urinary: 0xc9b34d, reproductive: 0xc77fb0, integumentary: 0xe8bfa0,
 };
 
-export async function showBody(container, systemsList, base = '/models/male/') {
+export async function showBody(container, systemsList, base = '/models/male/', tintBox = null) {
   const atlas = await fetchOk(base + 'atlas.json').then((r) => r.json());
   // The male atlas has chunk URLs absolute to its original site (we take the file name); the female
   // atlas has URLs relative to its folder, including the male chunks its shared parts reuse.
@@ -34,6 +35,12 @@ export async function showBody(container, systemsList, base = '/models/male/') {
   const highlight = new THREE.MeshLambertMaterial({ color: 0xffe14d, emissive: 0x806000 });
   // Drawn over everything, so a selected organ shows through the skin and muscles in front of it.
   const xray = new THREE.MeshBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
+  // Parts linked to the user's abnormal results, active symptoms and conditions, and findings as of the slider's date.
+  const tint = new THREE.MeshLambertMaterial({ color: 0xff7a3c, emissive: 0x5a1a00 });
+  const tintXray = new THREE.MeshBasicMaterial({ color: 0xff7a3c, transparent: true, opacity: 0.16, depthTest: false, depthWrite: false });
+  const tinted = new Set();
+  let tintOverlays = [];
+  const restMaterial = (m) => (tinted.has(m) ? tint : materials[m.userData.part.system] ?? fallback);
 
   // The atlas is already metres and Y-up (converted from BodyParts3D's millimetres, Z-up).
   // ponytail: one draw call per part (~2,234); fine with render-on-demand, use BatchedMesh if frame times suffer.
@@ -100,7 +107,7 @@ export async function showBody(container, systemsList, base = '/models/male/') {
 
   let selected = [], overlays = [], request = 0;
   const clear = () => {
-    for (const m of selected) m.material = materials[m.userData.part.system] ?? fallback;
+    for (const m of selected) m.material = restMaterial(m);
     for (const o of overlays) scene.remove(o);
     selected = []; overlays = [];
   };
@@ -142,6 +149,38 @@ export async function showBody(container, systemsList, base = '/models/male/') {
   }
   selection.addEventListener('change', ({ detail: { id, source } }) => show(id, source));
 
+  // Tint as of the slider's date; the selection highlight wins over the tint.
+  function applyTint() {
+    const items = asOf.state?.tint ?? [];
+    for (const m of tinted) if (!selected.includes(m)) m.material = materials[m.userData.part.system] ?? fallback;
+    for (const o of tintOverlays) scene.remove(o);
+    tinted.clear(); tintOverlays = [];
+    for (const t of items) for (const id of t.meshes) { const m = meshes.get(id); if (m) tinted.add(m); }
+    for (const m of tinted) {
+      if (!selected.includes(m)) m.material = tint;
+      const o = new THREE.Mesh(m.geometry, tintXray);
+      o.matrixAutoUpdate = false;
+      o.matrix.copy(m.matrix);
+      o.renderOrder = 5;
+      scene.add(o);
+      tintOverlays.push(o);
+    }
+    if (tintBox) {
+      // One line per reason; items with no place in the body are named separately, not as if they were tinted.
+      const shown = [...new Set(items.filter((t) => t.meshes.some((id) => meshes.has(id))).flatMap((t) => t.reasons))];
+      const nowhere = [...new Set(items.filter((t) => !t.meshes.some((id) => meshes.has(id))).flatMap((t) => t.reasons))];
+      tintBox.hidden = !items.length;
+      const parts = [];
+      if (shown.length) parts.push(el('span', null, 'swatch'), ` As of ${asOf.state?.date}, tinted: parts linked to `, el('b', shown.join(', ')));
+      else parts.push(`As of ${asOf.state?.date}: nothing to tint.`);
+      if (nowhere.length) parts.push(el('div', `No body location: ${nowhere.join(', ')}`));
+      parts.push(el('div', 'Linked through the graph: a result outside its range, an active symptom or condition, or a finding. Not a diagnosis.', 'muted'));
+      tintBox.replaceChildren(...parts);
+    }
+    render();
+  }
+  asOf.addEventListener('change', applyTint);
+
   // Show/hide by system, so inner parts can be reached (e.g. turn skin and muscles off).
   const counts = {}, toggles = new Map();
   for (const p of atlas.parts) counts[p.system] = (counts[p.system] ?? 0) + 1;
@@ -160,6 +199,6 @@ export async function showBody(container, systemsList, base = '/models/male/') {
     label.append(toggle, swatch, `${system} (${counts[system]})`);
     systemsList.append(label);
   }
-  render();
+  applyTint();
   if (selection.id) show(selection.id, 'load');
 }

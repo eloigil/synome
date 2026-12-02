@@ -1,0 +1,63 @@
+// Constants shared by the server (records.js imports this file) and the page, so both sides agree.
+export const SEVERITIES = ['mild', 'moderate', 'severe'];
+export const DOC_KINDS = { 'lab-report': 'Lab report', 'medication-list': 'Medication list', note: "Doctor's note", 'xray-image': 'X-ray image', 'xray-report': 'X-ray report', other: 'Other document' };
+export const MAX_FILE = 25 * 1024 * 1024;
+export const MAX_FILE_TEXT = '25 MB';
+// Own keys only: user input such as "__proto__" or "constructor" must never match an inherited property.
+export const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
+// A typed number: plain decimals with "." or "," as the decimal mark. A single separator followed by exactly three
+// digits ("6,500", "1.200"), or several separators ("1,234.5"), could be a thousands separator: ambiguous, never guessed.
+// Returns { value } | { ambiguous: [readings] } | { invalid: true } | {} (empty).
+export function parseNumber(v) {
+  if (v === undefined || v === null || v === '') return {};
+  if (typeof v === 'number') return Number.isFinite(v) && Math.abs(v) <= 1e9 ? { value: v } : { invalid: true };
+  if (typeof v !== 'string') return { invalid: true };
+  const t = v.trim();
+  if (!t) return {};
+  let m = /^([-+]?)(\d*)([.,])(\d+)$/.exec(t);
+  if (m) {
+    const [, sign, int, , frac] = m;
+    const dec = Number(`${sign}${int || '0'}.${frac}`);
+    if (frac.length === 3 && /^[1-9]\d{0,2}$/.test(int)) return { ambiguous: [dec, Number(`${sign}${int}${frac}`)] };
+    return Math.abs(dec) <= 1e9 ? { value: dec } : { invalid: true };
+  }
+  if (/^[-+]?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(t)) {
+    const n = Number(t);
+    return Number.isFinite(n) && Math.abs(n) <= 1e9 ? { value: n } : { invalid: true };
+  }
+  // Digits split by spaces (any Unicode space), zero-width or format characters, tabs, apostrophes or underscores
+  // ("1 200", "1'200", "1_200"): never read as one number silently.
+  if (/^[-+]?\d+([\p{Zs}\p{Cf}'’_\t]+\d+)+([.,]\d+)?$/u.test(t)) return { ambiguous: [Number(t.replace(/[\p{Zs}\p{Cf}'’_\t]/gu, '').replace(',', '.'))] };
+  m = /^([-+]?)\d{1,3}([.,]\d{3})+([.,]\d+)?$/.exec(t);
+  if (m && /[.,]/.test(t)) {
+    // Several separators: mixed ones (1,234.5 / 1.234,5) most likely end in a decimal mark, repeated ones
+    // (1,234,567) are most likely thousands — but neither is guessed: the user retypes the number.
+    const last = t.search(/[.,]\d+$/);
+    const mixed = t.includes('.') && t.includes(',');
+    return { ambiguous: [mixed ? Number(t.slice(0, last).replace(/[.,]/g, '') + '.' + t.slice(last + 1)) : Number(t.replace(/[.,]/g, ''))] };
+  }
+  return { invalid: true };
+}
+
+// Text made only of digits and separators is a number, not a qualitative result ("negative", "trace", "<5").
+export const looksNumeric = (v) => typeof v === 'string' && /^\s*[-+]?[\d.,'’_\t\p{Zs}\p{Cf}]*\d[\d.,'’_\t\p{Zs}\p{Cf}]*(e[-+]?\d+)?\s*$/iu.test(v);
+
+// One wording for a result's status everywhere: "High (normal 30–400 µg/L)", "Low (normal at least 15 µg/L)",
+// "High (normal up to 5 IU/L)", "In range (normal …)", "No range".
+export const STATUS_WORDS = { low: 'Low', high: 'High', normal: 'In range', unknown: 'No range' };
+const WORDS = STATUS_WORDS;
+export const normalText = (low, high, unit) => (low == null && high == null ? ''
+  : `${low != null && high != null ? `${low}–${high}` : low != null ? `at least ${low}` : `up to ${high}`}${unit ? ' ' + unit : ''}`);
+export function statusText(status, low, high, unit) {
+  const words = own(WORDS, status) ? WORDS[status] : 'No range';
+  const n = status === 'unknown' ? '' : normalText(low, high, unit);
+  return n ? `${words} (normal ${n})` : words;
+}
+// A value with its unit; a converted value also as entered: "14 g/dL = 140 g/L".
+export const valueWithUnit = (r) => (r.value == null ? r.valueText ?? ''
+  : isYesNo(r.unit) && (r.value === 0 || r.value === 1) ? (r.value ? 'positive' : 'negative')
+  : `${r.originalUnit ? `${r.originalValue} ${r.originalUnit} = ` : ''}${r.value}${r.unit ? ' ' + r.unit : ''}`);
+
+// Yes/no tests (unit "result (0 negative, 1 positive)"): the words "negative" / "positive" mean 0 / 1.
+export const isYesNo = (unit) => typeof unit === 'string' && unit.startsWith('result (0 negative, 1 positive)');
+export const yesNoValue = (text) => { const w = String(text).trim().toLowerCase(); return w === 'negative' ? 0 : w === 'positive' ? 1 : undefined; };

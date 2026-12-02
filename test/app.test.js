@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { openStore, buildStore, getPart, validateProfile, hierarchy, readAtlas, getNode, coveredMeshes, search, searchQuery, schema, consoleQuery, capRows, columnOrder, plain, CONSOLE_ROWS } from '../store.js';
 import { EXAMPLES } from '../public/console.js';
 import { createServer, safePath } from '../server.js';
+import { saveRecords } from '../records.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'synome-test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -505,6 +506,10 @@ for (const sex of ['male', 'female']) {
 
   test(`every console example runs on a ${sex} store`, async () => {
     const s = store(sex);
+    // The personal-data examples need some records: a low result and a recorded symptom.
+    const saved = saveRecords(s.conn, { rows: [{ kind: 'result', name: 'Haemoglobin', value: 95, unit: 'g/L', date: '2026-03-01' },
+      { kind: 'episode', name: 'fatigue', start: '2026-02-01' }] });
+    assert.equal(saved.saved?.length, 2, JSON.stringify(saved.rows?.map((r) => r.errors)));
     for (const [name, cypher] of EXAMPLES) {
       const r = await consoleQuery(s.console, cypher);
       assert.ok(r.rowCount > 0, `${name} returned no rows`);
