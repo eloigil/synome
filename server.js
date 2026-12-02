@@ -3,9 +3,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openStore, validateProfile, getProfile, buildStore, getPart, ensureIndexes, getNode, coveredMeshes, search, schema, consoleQuery, NODE_ID, REL_TYPE } from './store.js';
+import { openStore, validateProfile, getProfile, buildStore, getPart, ensureIndexes, getNode, coveredMeshes, search, schema, consoleQuery, resolveId, NODE_ID, REL_TYPE } from './store.js';
+import { dashboard, createChart, updateChart, deleteChart } from './dashboard.js';
 import { ensureKnowledge, markerRanges, KNOWLEDGE_LABELS } from './knowledge.js';
-import { previewRecords, saveRecords, listRecords, deleteRecord, stateAt, latestResult, createDocument, deleteDocument, documentFile,
+import { recomputeStatuses, previewRecords, saveRecords, listRecords, deleteRecord, stateAt, latestResult, createDocument, deleteDocument, documentFile,
   profileChangePlan, checkProfileChange, isNoChange, changeProfile, backupStore, isRealDate, today, MAX_FILE } from './records.js';
 import { own } from './public/shared.js';
 import { whatIf, traceBack, readParams } from './explore.js';
@@ -87,7 +88,8 @@ export function createServer(storePath) {
   let db = fs.existsSync(storePath) ? openStore(storePath) : null;
   let conn = db?.connect() ?? null;
   // Stores built before an index or the knowledge layer existed, or with an older seed, are brought up to date.
-  if (conn) { ensureIndexes(conn); ensureKnowledge(conn); }
+  // A refreshed seed may have new ranges: results judged against the graph are re-judged in the same transaction.
+  if (conn) { ensureIndexes(conn); ensureKnowledge(conn, recomputeStatuses); }
   let consoleConn = null, consoleBusy = false; // the console gets its own connection (own transaction and timeout)
   // What if and trace-back too (queryAsync with a timeout), one at a time on that connection.
   let analysisConn = null, analysisQueue = Promise.resolve(), analyses = 0;
@@ -103,9 +105,10 @@ export function createServer(storePath) {
 
   // Known routes and their methods: anything else is 404, a wrong method 405.
   const methods = (p) => (p === '/api/profile' || p === '/api/records' ? ['GET', 'POST']
-    : ['/api/query', '/api/records/preview', '/api/documents', '/api/profile/change'].includes(p) ? ['POST']
+    : ['/api/query', '/api/records/preview', '/api/documents', '/api/profile/change', '/api/charts'].includes(p) ? ['POST']
     : /^\/api\/(records|documents)\/[^/]+$/.test(p) ? ['DELETE']
-    : ['/api/node', '/api/meshes', '/api/search', '/api/schema', '/api/state', '/api/whatif', '/api/traceback'].includes(p) || /^\/api\/part\/[^/]+$/.test(p) || /^\/api\/documents\/[^/]+\/file$/.test(p) ? ['GET'] : null);
+    : /^\/api\/charts\/[^/]+$/.test(p) ? ['PATCH', 'DELETE']
+    : ['/api/node', '/api/meshes', '/api/search', '/api/schema', '/api/state', '/api/whatif', '/api/traceback', '/api/dashboard'].includes(p) || /^\/api\/part\/[^/]+$/.test(p) || /^\/api\/documents\/[^/]+\/file$/.test(p) ? ['GET'] : null);
   const SEARCHABLE = new Set(['Structure', ...KNOWLEDGE_LABELS]);
   const asOfParam = (query) => {
     const d = query.get('asOf');
@@ -141,8 +144,10 @@ export function createServer(storePath) {
       return row ? send(res, 200, row) : send(res, 404, { error: 'Unknown mesh id.' });
     }
     if ((pathname === '/api/node' || pathname === '/api/meshes') && req.method === 'GET') {
-      const id = query.get('id') ?? '';
-      if (!NODE_ID.test(id)) return send(res, 400, { error: 'Bad node id.' });
+      const given = query.get('id') ?? '';
+      if (!NODE_ID.test(given)) return send(res, 400, { error: 'Bad node id.' });
+      const id = resolveId(conn, given); // element id or stable id
+      if (!id) return send(res, 404, { error: 'Unknown node id.' });
       if (pathname === '/api/meshes') return send(res, 200, { meshes: coveredMeshes(conn, id).map((m) => m.id) });
       // ?type=WITHIN&dir=in lists one relationship group in full (up to 500) instead of the capped neighbourhood.
       let options = {};
@@ -182,7 +187,18 @@ export function createServer(storePath) {
     }
     if (pathname === '/api/whatif' || pathname === '/api/traceback') {
       const params = readParams(query);
+      params.id = resolveId(conn, params.id) ?? params.id; // unknown ids answer 404 below
       return send(res, 200, await analyse((c) => (pathname === '/api/whatif' ? whatIf : traceBack)(c, params)));
+    }
+    // ---------- dashboards and pinned charts ----------
+    if (pathname === '/api/dashboard') return send(res, 200, dashboard(conn));
+    if (pathname === '/api/charts') return send(res, 201, { chart: createChart(conn, await json(req, 4000), 'user') }); // source never from the body
+    const chart = pathname.match(/^\/api\/charts\/([^/]+)$/);
+    if (chart) {
+      let id;
+      try { id = decodeURIComponent(chart[1]); } catch { return send(res, 400, { error: 'Bad id.' }); }
+      if (req.method === 'DELETE') { deleteChart(conn, id); return send(res, 200, { deleted: id }); }
+      return send(res, 200, { chart: updateChart(conn, id, await json(req, 4000)) });
     }
     if (pathname === '/api/documents') return send(res, 201, createDocument(conn, storePath, await json(req, Math.ceil(MAX_FILE / 3) * 4 + 300_000)));
     const del = pathname.match(/^\/api\/(records|documents)\/([^/]+)$/);

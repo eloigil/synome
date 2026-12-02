@@ -29,7 +29,7 @@ const NAMES = {
   MEASURES: ['Measures', 'Measured by'], PRODUCED_BY: ['Made in', 'Makes'], OCCURS_IN: ['Happens in', 'Place of'],
   LOCATED_IN: ['Located in', 'Affected by'], INCLUDES: ['Includes', 'Part of system'], TARGETS: ['Acts on', 'Targeted by'],
   TREATS: ['Treats', 'Treated by'], HAS_RANGE: ['Normal range', 'Range of'],
-  OF: ['About', 'Your records'], FROM: ['From document', 'Records from it'], DESCRIBES: ['Describes', 'Described by'], SHOWS: ['Shows', 'In your documents'],
+  OF: ['About', 'Your records'], FROM: ['From document', 'Records from it'], DESCRIBES: ['Describes', 'Described by'], SHOWS: ['Shows', 'In your documents and charts'],
 };
 // Plain labels for the properties of personal records and documents.
 const FRIENDLY = {

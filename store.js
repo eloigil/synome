@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import relate from '@relate/relate';
-import { KNOWLEDGE_LABELS, LINKS, SEED_VERSION, loadKnowledge } from './knowledge.js';
+import { KNOWLEDGE_LABELS, LINKS, SEED_VERSION, loadKnowledge, LABELS as KNOWLEDGE_PREFIX } from './knowledge.js';
 
 const { Database } = relate;
 // The female atlas (tools/build-female.mjs) has the same shape; its shared parts are male meshes.
@@ -77,7 +77,7 @@ const SEARCH_PROPS = ['name', 'aliases', 'class']; // class: a medication's drug
 export function ensureIndexes(conn) {
   conn.query('CREATE INDEX structure_fma IF NOT EXISTS FOR (s:Structure) ON (s.fma)');
   conn.query('CREATE INDEX mesh_id IF NOT EXISTS FOR (m:Mesh) ON (m.id)');
-  for (const l of [...KNOWLEDGE_LABELS, 'Range', 'Record', 'Document']) conn.query(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`);
+  for (const l of [...KNOWLEDGE_LABELS, 'Range', 'Record', 'Document', 'Chart']) conn.query(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`);
   const ft = conn.query("SHOW INDEXES YIELD name, labelsOrTypes, properties WHERE name = 'node_name' RETURN labelsOrTypes, properties").rows[0];
   const same = (a, b) => JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...b].sort());
   if (ft && (!same(ft.labelsOrTypes, SEARCH_LABELS) || !same(ft.properties, SEARCH_PROPS))) conn.query('DROP INDEX node_name');
@@ -140,6 +140,19 @@ export function getPart(conn, meshId) {
 export const NODE_ID = /^[\w:.-]{1,100}$/;
 export const REL_TYPE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 
+// A node named by its Relate element id or by its stable id (knowledge 'marker:ferritin', record 'rec:…', 'doc:…',
+// 'chart:…'): its element id, or null.
+// The stable id's prefix names the label, so the lookup uses that label's id index (never a scan of every node).
+const ID_LABEL = { ...KNOWLEDGE_PREFIX, gene: 'Gene', range: 'Range', rec: 'Record', doc: 'Document', chart: 'Chart' };
+export function resolveId(conn, id) {
+  if (typeof id !== 'string' || !NODE_ID.test(id)) return null;
+  const byEid = conn.query('MATCH (n) WHERE elementId(n) = $id RETURN elementId(n) AS e', { id }).rows[0]?.e;
+  if (byEid) return byEid;
+  const prefix = id.split(':')[0];
+  const label = Object.hasOwn(ID_LABEL, prefix) ? ID_LABEL[prefix] : null; // constant labels only, never user input
+  return label ? conn.query(`MATCH (n:${label} {id: $id}) RETURN elementId(n) AS e LIMIT 1`, { id }).rows[0]?.e ?? null : null;
+}
+
 // One node with its relationships grouped by (type, direction): the first `limit` neighbours of each
 // group by name, plus the group's total. With `only` = {type, out}, just that group.
 // With `asOf` (YYYY-MM-DD), personal neighbours are limited to that date: results, findings and documents dated on or
@@ -199,7 +212,7 @@ export function search(conn, text, limit = 12, labels = null) {
   return conn.query(`CALL db.index.fulltext.queryNodes('node_name', $query) YIELD node, score
     WHERE $labels IS NULL OR any(l IN labels(node) WHERE l IN $labels)
     WITH node, score, toLower(node.name) = $exact OR $exact IN [a IN coalesce(node.aliases, []) | toLower(a)] AS hit
-    RETURN elementId(node) AS id, labels(node) AS labels, node.name AS name
+    RETURN elementId(node) AS id, node.id AS key, labels(node) AS labels, node.name AS name
     ORDER BY CASE WHEN hit THEN 0 ELSE 1 END, score DESC, size(node.name), CASE WHEN node:Mesh THEN 1 ELSE 0 END, CASE WHEN node:Marker THEN 0 ELSE 1 END, node.name LIMIT $limit`, { query, limit, exact, labels }).rows;
 }
 

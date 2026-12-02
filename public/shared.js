@@ -71,3 +71,8 @@ export const stateWord = (type, d) => (type === 'Medication' ? (d > 0 ? 'taken' 
 export const CAUSAL_TYPES = ['Process', 'Molecule', 'Marker', 'Condition', 'Symptom', 'Medication'];
 // "Part of the thyroid feedback loop: …" for one or more loop names.
 export const loopNote = (names) => `Part of the ${names.join(' and the ')} loop: the body adjusts this, so a high or low value can be a reaction rather than a cause.`;
+
+// Days as numbers (UTC, no time zone drift): charts, range bands and the as-of line all use these.
+export const DAY = 864e5;
+export const dayNum = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY;
+export const isoDay = (n) => new Date(Math.round(n) * DAY).toISOString().slice(0, 10);

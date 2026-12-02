@@ -239,10 +239,12 @@ function createLinks(conn, rows) {
 // by ensureKnowledge; a profile change runs replaceKnowledge inside its own transaction. Seed nodes of the other sex
 // that personal data points at are kept (flagged otherSex). Refuses (and rolls back) if a re-attachment would lose
 // its seed node.
-export function refreshKnowledge(conn, sex) {
+// `after(conn)` runs inside the same transaction (the server re-judges results against the new ranges there).
+export function refreshKnowledge(conn, sex, after = null) {
   conn.begin();
   try {
     replaceKnowledge(conn, sex);
+    after?.(conn);
     conn.commit();
   } catch (err) {
     conn.rollback();
@@ -267,12 +269,12 @@ export function replaceKnowledge(conn, sex) {
   conn.query('MATCH (p:Profile) SET p.seedVersion = $v', { v: SEED_VERSION });
 }
 
-// At startup: stores built before this layer, or with an older seed, get the current one.
-export function ensureKnowledge(conn) {
+// At startup: stores built before this layer, or with an older seed, get the current one. `after`: see refreshKnowledge.
+export function ensureKnowledge(conn, after = null) {
   const p = conn.query('MATCH (p:Profile) RETURN p.sex AS sex, p.seedVersion AS v LIMIT 1').rows[0];
   if (!p || p.v === SEED_VERSION) return false;
   try {
-    refreshKnowledge(conn, p.sex);
+    refreshKnowledge(conn, p.sex, after);
   } catch (err) {
     throw Object.assign(new Error(err.message.replace(/\s*\n-\s*/g, '; ')), { knowledge: true });
   }

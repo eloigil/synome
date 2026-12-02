@@ -513,7 +513,7 @@ export function profileChangePlan(conn, profile) {
   const before = (label) => conn.query(`MATCH (r:${label}) WHERE coalesce(r.date, r.start) < date($b) RETURN r.name AS name`, { b: profile.birthDate }).rows.map((r) => r.name);
   const beforeBirthRecords = before('Record'), beforeBirthDocuments = before('Document');
   const count = (l) => conn.query(`MATCH (n:${l}) RETURN count(n) AS n`).rows[0].n;
-  return { from: old, to: profile, records: count('Record'), documents: count('Document'), otherSex: [...linked, ...missing],
+  return { from: old, to: profile, records: count('Record'), documents: count('Document'), charts: count('Chart'), otherSex: [...linked, ...missing],
     beforeBirth: [...beforeBirthRecords, ...beforeBirthDocuments], beforeBirthRecords, beforeBirthDocuments };
 }
 
@@ -575,8 +575,9 @@ export function backups(storePath) {
 }
 const safeList = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
 
-// Re-judge every result whose range came from the graph (or had none) for the current profile. No transaction.
-function recomputeStatuses(conn) {
+// Re-judge every result whose range came from the graph (or had none) for the current profile and the current seed
+// (after a profile change or a seed refresh). No transaction.
+export function recomputeStatuses(conn) {
   const profile = getProfile(conn);
   const rows = conn.query(`MATCH (r:Result)-[:OF]->(m:Marker) WHERE r.rangeSource <> 'report'
     RETURN r.id AS id, toString(r.date) AS date, r.value AS value, r.valueText AS valueText, r.unit AS unit,
@@ -593,7 +594,7 @@ function recomputeStatuses(conn) {
 }
 
 // Change sex and/or birth date. mode 'keep' keeps records (refused if any would fall before the new birth date);
-// 'reset' deletes records and documents (and their files, after the commit). Rebuilds the anatomy when the sex
+// 'reset' deletes records, documents and pinned charts (and the files, after the commit). Rebuilds the anatomy when the sex
 // changes (personal links to body parts are re-attached by FMA id; a part the new body lacks is kept as a flagged
 // Structure), reloads the body knowledge (other-sex seed nodes that records point at are kept, flagged), and
 // re-judges results. One transaction: a failure leaves the store as it was.
@@ -614,7 +615,7 @@ export function changeProfile(conn, storePath, profile, mode, atlas = null) {
   try {
     if (mode === 'reset') {
       files = conn.query('MATCH (d:Document) WHERE d.path IS NOT NULL RETURN DISTINCT d.path AS p').rows.map((r) => r.p);
-      conn.query('MATCH (n) WHERE n:Record OR n:Document DETACH DELETE n');
+      conn.query('MATCH (n) WHERE n:Record OR n:Document OR n:Chart DETACH DELETE n'); // reset: pinned charts go too
     }
     if (sexChanged) {
       const links = conn.query(`MATCH (x)-[r]-(s:Structure) WHERE NOT x:Structure AND NOT x:Mesh AND coalesce(x.source, '') <> 'seed'

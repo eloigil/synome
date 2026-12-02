@@ -5,6 +5,7 @@ import { showGraph } from './graph.js';
 import { setupConsole } from './console.js';
 import { setupRecords } from './records.js';
 import { setupExplore } from './explore.js';
+import { setupDashboards } from './dashboards.js';
 import { asOf, setAsOf, recordsChanged, today } from './time.js';
 import { el, getJson as api, postJson, flash } from './util.js';
 
@@ -105,6 +106,22 @@ function setupTabs() {
   return show;
 }
 
+// Body | Dashboards. Both stay in the page (the hidden one is display: none), so switching keeps the selection, the
+// as-of date and the loaded 3D model. The URL hash (#dashboards) links to a view.
+function setupViews() {
+  const views = { body: [$('view-body'), $('body-view')], dashboards: [$('view-dash'), $('dashboards')] };
+  let dash = null;
+  const show = (name, push = true) => {
+    if (!Object.hasOwn(views, name)) name = 'body';
+    for (const [k, [tab, panel]] of Object.entries(views)) { tab.setAttribute('aria-selected', String(k === name)); panel.hidden = k !== name; }
+    if (push && location.hash !== (name === 'body' ? '' : '#dashboards')) history.replaceState(null, '', name === 'body' ? location.pathname : '#dashboards');
+    if (name === 'dashboards') (dash ??= setupDashboards($('dashboards'), { showView: show })).shown();
+  };
+  for (const [k, [tab]] of Object.entries(views)) tab.addEventListener('click', () => show(k));
+  window.addEventListener('hashchange', () => show(location.hash === '#dashboards' ? 'dashboards' : 'body', false));
+  return show;
+}
+
 // The "as of" slider: from the first record (or birth) to today, one step per day; a date input and Today button.
 function setupTime(birthDate) {
   const range = $('asof-range'), input = $('asof-date');
@@ -147,11 +164,11 @@ function setupProfileChange(me) {
     try {
       const p = await postJson('/api/profile/change', { ...input(), dryRun: true });
       const list = (title, items) => { const box = el('div'); box.append(el('b', title)); const ul = el('ul'); for (const i of items.slice(0, 12)) ul.append(el('li', i)); if (items.length > 12) ul.append(el('li', `and ${items.length - 12} more`)); box.append(ul); return box; };
-      const parts = [el('p', `From ${p.from.sex}, born ${p.from.birthDate} to ${p.to.sex}, born ${p.to.birthDate}. You have ${p.records} record(s) and ${p.documents} document(s).`)];
+      const parts = [el('p', `From ${p.from.sex}, born ${p.from.birthDate} to ${p.to.sex}, born ${p.to.birthDate}. You have ${p.records} record(s), ${p.documents} document(s) and ${p.charts} pinned chart(s).`)];
       const keep = form.mode.value === 'keep';
       if (keep && p.otherSex.length) parts.push(list('These records point at things the new body does not have. They are kept and flagged:', p.otherSex));
       if (keep && p.beforeBirth.length) parts.push(list('These are dated before the new birth date. Correct them first, or reset:', p.beforeBirth));
-      parts.push(el('p', keep ? 'Results judged against the graph\'s range are re-checked for the new sex and age.' : 'Reset deletes every record and document. Their files are deleted from disk too, except those that one of the last 3 store backups still uses.', keep ? 'muted' : 'err'));
+      parts.push(el('p', keep ? 'Results judged against the graph\'s range are re-checked for the new sex and age. Pinned charts are kept.' : 'Reset deletes every record, document and pinned chart. Their files are deleted from disk too, except those that one of the last 3 store backups still uses.', keep ? 'muted' : 'err'));
       plan.replaceChildren(...parts);
       apply.disabled = keep && p.beforeBirth.length > 0;
     } catch (err) { error.textContent = err.message; }
@@ -193,12 +210,15 @@ try {
   const openConsole = setupConsole($('console'));
   setupExplore($('explore-pane'), { showTab, openConsole });
   $('edit-profile').hidden = false;
-  recordsChanged(); // first state of the person (today)
+  const showView = setupViews();
+  const first = recordsChanged(); // first state of the person (today)
   try { const m = sessionStorage.getItem('synome-flash'); if (m) { sessionStorage.removeItem('synome-flash'); flash(m); } } catch {}
   setupSearch($('search'), $('search-results'));
   $('open-console').addEventListener('click', () => openConsole());
   $('open-console').hidden = false;
   $('search').disabled = false;
+  // Opened at #dashboards: show it once the first state has arrived, so the dashboard is fetched once.
+  if (location.hash === '#dashboards') first.then(() => showView('dashboards', false));
   await showBody($('view'), $('systems'), `/models/${me.sex}/`, $('tint'));
   $('status').remove();
 } catch (err) {
