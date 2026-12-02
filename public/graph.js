@@ -21,8 +21,16 @@ export function labelColor(label) {
 
 // Every link is drawn and named outward from the centre ("stomach — Belongs to → digestive tract"),
 // whichever way it is stored. Known types get plain words; others show the type, marked when stored inwards.
-const NAMES = { WITHIN: ['Belongs to', 'Contains'], DEPICTS: ['Depicts', 'Shown by 3D part'] };
+const NAMES = {
+  WITHIN: ['Belongs to', 'Contains'], DEPICTS: ['Depicts', 'Shown by 3D part'],
+  RAISES: ['Raises ↑', 'Raised by ↑'], LOWERS: ['Lowers ↓', 'Lowered by ↓'],
+  MEASURES: ['Measures', 'Measured by'], PRODUCED_BY: ['Made in', 'Makes'], OCCURS_IN: ['Happens in', 'Place of'],
+  LOCATED_IN: ['Located in', 'Affected by'], INCLUDES: ['Includes', 'Part of system'], TARGETS: ['Acts on', 'Targeted by'],
+  TREATS: ['Treats', 'Treated by'], HAS_RANGE: ['Normal range', 'Range of'],
+};
 export const groupName = (g) => NAMES[g.type]?.[g.out ? 0 : 1] ?? (g.out ? g.type : `${g.type} (incoming)`);
+// Signed causal links get their own colour (and dash for "lowers"), so they read apart without the label.
+const SIGN = { RAISES: 'raises', LOWERS: 'lowers' };
 
 function idLabel(fma) {
   if (fma.startsWith('FMA')) return 'FMA id';
@@ -67,15 +75,22 @@ export function showGraph(svgBox, legend, details) {
     const chars = Math.max(10, Math.min(24, Math.floor((W / 2 - RX - 24) / 7)));
     const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Neighbourhood of ${nameOf(node)}` });
     const defs = svg('defs', {}, root);
-    const arrow = svg('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
-    svg('path', { d: 'M0,0 L10,5 L0,10 z', class: 'edge-head' }, arrow);
+    for (const kind of ['', 'raises', 'lowers']) {
+      const arrow = svg('marker', { id: `arrow${kind && '-' + kind}`, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+      svg('path', { d: 'M0,0 L10,5 L0,10 z', class: `edge-head ${kind}` }, arrow);
+    }
     const edges = svg('g', {}, root), nodes = svg('g', {}, root);
 
     // One slot per drawn neighbour and per "+k more"; groups take neighbouring slots around an ellipse.
+    // A hub draws fewer neighbours per group: the ring holds about one label per 9 px of its height, so labels do not
+    // collide; with more than 6 groups the group names are left to the tooltips and the details list.
+    const budget = Math.max(10, Math.min(28, Math.floor(RY / 9)));
+    const per = Math.max(1, Math.min(PER_GROUP, Math.floor(budget / Math.max(groups.length, 1))));
+    const nameGroups = groups.length <= 6;
     const slots = [];
     for (const g of groups) {
-      g.nodes.slice(0, PER_GROUP).forEach((n) => slots.push({ g, n }));
-      if (g.total > Math.min(PER_GROUP, g.nodes.length)) slots.push({ g, more: g.total - Math.min(PER_GROUP, g.nodes.length) });
+      g.nodes.slice(0, per).forEach((n) => slots.push({ g, n }));
+      if (g.total > Math.min(per, g.nodes.length)) slots.push({ g, more: g.total - Math.min(per, g.nodes.length) });
     }
     const seen = new Set([node.labels[0]]);
     const R = 9;
@@ -86,27 +101,30 @@ export function showGraph(svgBox, legend, details) {
       const ux = Math.cos(a), uy = Math.sin(a) * RY / RX, len = Math.hypot(ux, uy);
       const [sx, sy, ex, ey] = [CX + (ux / len) * 30, CY + (uy / len) * 30, x - (ux / len) * (R + 3), y - (uy / len) * (R + 3)];
       const line = svg('line', { x1: sx, y1: sy, x2: ex, y2: ey }, edges);
-      line.setAttribute('class', 'edge');
-      if (!s.more) line.setAttribute('marker-end', 'url(#arrow)');
+      const sign = SIGN[s.g.type];
+      line.setAttribute('class', sign ? `edge ${sign}` : 'edge');
+      // Causal links point the true way (an incoming "Raised by" points at the centre); others point outward.
+      if (!s.more) line.setAttribute(sign && !s.g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
       const g = svg('g', { class: 'nb', transform: `translate(${x},${y})` }, nodes);
       const right = Math.cos(a) >= -0.01;
       const text = svg('text', { x: right ? R + 6 : -R - 6, y: 4, 'text-anchor': right ? 'start' : 'end' }, g);
       if (s.more) {
         svg('circle', { r: R, class: 'more' }, g);
-        text.textContent = `+${s.more} more (${groupName(s.g)})`;
+        text.textContent = short(`+${s.more} more (${groupName(s.g)})`, chars + 8);
         clickable(g, () => showGroup(s.g), `Show all ${s.g.total}: ${groupName(s.g)}`);
       } else {
         const label = s.n.labels[0] ?? 'Node';
         seen.add(label);
         svg('circle', { r: R, fill: labelColor(label) }, g);
         text.textContent = short(nameOf(s.n), chars);
-        svg('title', {}, g).textContent = `${nameOf(s.n)} (${s.n.labels.join(', ')}): ${groupName(s.g)}`;
+        svg('title', {}, g).textContent = `${nameOf(s.n)} (${s.n.labels.join(', ')}): ${groupName(s.g)}${s.n.how ? `\n${s.n.how}` : ''}`;
         clickable(g, () => select(s.n.id, 'graph'), `${groupName(s.g)}: ${nameOf(s.n)}`);
       }
-      // Name each group once, on its first edge, most of the way out.
-      if (slots.findIndex((t) => t.g === s.g) === i) {
-        const lx = CX + RX * 0.6 * Math.cos(a), ly = CY + RY * 0.6 * Math.sin(a);
-        svg('text', { x: lx, y: ly - 4, class: 'edge-label', 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
+      // Name each group once, on its first edge; alternate groups sit nearer and further out, so labels do not collide.
+      if (nameGroups && slots.findIndex((t) => t.g === s.g) === i) {
+        const f = groups.indexOf(s.g) % 2 ? 0.42 : 0.68;
+        const lx = CX + RX * f * Math.cos(a), ly = CY + RY * f * Math.sin(a);
+        svg('text', { x: lx, y: ly - 4, class: `edge-label ${SIGN[s.g.type] ?? ''}`, 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
       }
     });
 
@@ -122,7 +140,23 @@ export function showGraph(svgBox, legend, details) {
       dot.style.background = labelColor(l);
       item.prepend(dot);
       return item;
-    }), el('span', `Read links outward from the centre: ${short(nameOf(node), 30)} → link → neighbour.`, 'muted'));
+    }), ...(groups.some((g) => SIGN[g.type]) ? [el('span', 'Raises ↑', 'raises'), el('span', 'Lowers ↓ (dashed)', 'lowers')] : []),
+    el('span', `Read links outward from the centre: ${short(nameOf(node), 30)} → link → neighbour.`, 'muted'));
+  }
+
+  // A marker's normal ranges in plain words: the band for this profile, then every band.
+  const who = (r) => `${r.sex === 'any' ? 'everyone' : r.sex}, ${r.ageMax == null ? `age ${r.ageMin}+` : `age ${r.ageMin} to under ${r.ageMax}`}`;
+  const value = (r) => `${r.low != null && r.high != null ? `${r.low}–${r.high}` : r.low != null ? `at least ${r.low}` : `up to ${r.high}`} ${r.unit}`;
+  const same = (a, b) => a && b && a.sex === b.sex && a.ageMin === b.ageMin;
+  function rangeRows({ applicable, all, age }, dl) {
+    dl.append(el('dt', 'Normal for you'), applicable
+      ? el('dd', `${value(applicable)} (${who(applicable)}; you are ${age})`, 'range')
+      : el('dd', `No range in the graph for your sex and age (${age}).`, 'muted'));
+    const ul = el('ul', null, 'bands');
+    for (const r of all) ul.append(el('li', `${who(r)}: ${value(r)}`, same(r, applicable) ? 'range' : null));
+    const dd = el('dd');
+    dd.append(ul, el('span', 'Labs differ: the range printed on a lab report comes first.', 'muted'));
+    dl.append(el('dt', 'All ranges'), dd);
   }
 
   function nodeList(items, more) {
@@ -132,22 +166,39 @@ export function showGraph(svgBox, legend, details) {
       const b = el('button', nameOf(n), 'link');
       b.addEventListener('click', () => select(n.id, 'graph'));
       li.append(b, ' ', el('span', n.labels.join(', '), 'muted'));
+      if (n.how) li.append(el('div', n.how, 'how'));
+      if (n.loop) li.append(el('div', `Part of a feedback loop (${n.loop}): a high value can be the body compensating.`, 'how loop'));
       ul.append(li);
     }
     if (more) ul.append(more);
     return ul;
   }
 
-  function showDetails({ node, groups, meshes }) {
+  function showDetails({ node, groups, meshes, ranges }) {
     const p = node.properties;
     const dl = el('dl');
     const row = (k, v, cls) => dl.append(el('dt', k), el('dd', String(v), cls));
+    const seed = p.source === 'seed';
     if (typeof p.fma === 'string') row(idLabel(p.fma), p.fma);
-    row('Labels', node.labels.join(', '));
-    for (const [k, v] of Object.entries(p)) if (k !== 'name' && k !== 'fma' && k !== 'shared') row(k, typeof v === 'object' ? JSON.stringify(v) : v);
-    if (meshes.count) row('In 3D', `${meshes.count} part${meshes.count === 1 ? '' : 's'}`);
+    row('Type', node.labels.join(', '));
+    if (p.aliases?.length) row('Also called', p.aliases.join(', '));
+    if (p.unit) row('Unit', p.altUnit ? `${p.unit} (× ${p.altFactor} = ${p.altUnit})` : p.unit);
+    if (p.panel) row('Test group', p.panel);
+    if (p.class) row('Class', p.class);
+    if (p.sex) row('Applies to', `${p.sex} bodies only`);
+    const skip = new Set(['name', 'fma', 'shared', 'source', 'description', 'aliases', 'unit', 'altUnit', 'altFactor', 'panel', 'class', 'sex']);
+    for (const [k, v] of Object.entries(p)) if (!skip.has(k)) row(k === 'id' ? 'Id' : k, typeof v === 'object' ? JSON.stringify(v) : v);
+    if (ranges) rangeRows(ranges, dl);
+    if (meshes.count) {
+      const on = meshes.shownOn?.length ? `, shown on: ${meshes.shownOn.slice(0, 4).join(', ')}${meshes.shownOn.length > 4 ? ` and ${meshes.shownOn.length - 4} more` : ''}` : '';
+      row('In 3D', `${meshes.count} part${meshes.count === 1 ? '' : 's'}${on}`);
+    }
     if (meshes.shared) row('Model', meshes.shared === meshes.count ? 'Shared model (male-derived, fitted to this body)' : `${meshes.shared} of ${meshes.count} parts are the shared (male-derived) model`, 'shared');
-    const parts = [el('h2', nameOf(node)), dl];
+    const title = el('h2', nameOf(node));
+    if (seed) title.append(' ', el('span', 'AI-drafted, unverified', 'badge'));
+    const parts = [title];
+    if (p.description) parts.push(el('p', p.description, 'description'));
+    parts.push(dl);
     for (const g of groups) {
       const section = el('section');
       section.dataset.group = `${g.type}:${g.out}`;

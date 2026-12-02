@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore, validateProfile, getProfile, buildStore, getPart, ensureIndexes, getNode, coveredMeshes, search, schema, consoleQuery, NODE_ID, REL_TYPE } from './store.js';
+import { ensureKnowledge, markerRanges } from './knowledge.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
@@ -63,7 +64,8 @@ function readJson(req, limit = 10_000) {
 export function createServer(storePath) {
   let db = fs.existsSync(storePath) ? openStore(storePath) : null;
   let conn = db?.connect() ?? null;
-  if (conn) ensureIndexes(conn);
+  // Stores built before an index or the knowledge layer existed, or with an older seed, are brought up to date.
+  if (conn) { ensureIndexes(conn); ensureKnowledge(conn); }
   let consoleConn = null, consoleBusy = false; // the console gets its own connection (own transaction and timeout)
 
   // Requiring JSON forces a CORS preflight, so other websites cannot post here.
@@ -107,7 +109,10 @@ export function createServer(storePath) {
         options = { limit: 500, only: { type, out: dir === 'out' } };
       }
       const node = getNode(conn, id, options);
-      return node ? send(res, 200, node) : send(res, 404, { error: 'Unknown node id.' });
+      if (!node) return send(res, 404, { error: 'Unknown node id.' });
+      // A marker also gets its normal ranges: every band, and the one for this profile today.
+      if (node.node.labels.includes('Marker')) node.ranges = markerRanges(conn, { eid: id }, getProfile(conn));
+      return send(res, 200, node);
     }
     if (pathname === '/api/search' && req.method === 'GET') {
       const q = query.get('q') ?? '';
@@ -161,6 +166,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     server = createServer(storePath);
   } catch (err) {
+    // The store opened, but its body knowledge could not be brought up to date (the transaction rolled back).
+    if (err.knowledge) quit(`Cannot update the body knowledge in ${storePath}: ${err.message} Your data was not changed.`);
     // Relate reports a store held by another process only as "internal error", so name every cause.
     quit(`Cannot open the store ${storePath} (${err.message}). If Synome is already running, use that window; otherwise another program has the file open or it is damaged.`);
   }

@@ -11,7 +11,7 @@
 } }
 </script>
 <style>
-  :root { color-scheme: dark; --bg: #0f1114; --panel: #1b1f25; --line: #2c323b; --text: #e6e8eb; --muted: #9aa3ad; --accent: #ffe14d; }
+  :root { color-scheme: dark; --bg: #0f1114; --panel: #1b1f25; --line: #2c323b; --text: #e6e8eb; --muted: #9aa3ad; --accent: #ffe14d; --raises: #5fd08a; --lowers: #ff8a7a; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
   body { display: grid; grid-template-rows: auto 1fr auto; }
@@ -41,6 +41,21 @@
   #graph .edge { stroke: #56606c; stroke-width: 1.2; }
   #graph .edge-head { fill: #56606c; }
   #graph .edge-label { fill: var(--muted); font-size: 12px; font-style: italic; }
+  /* Signed causal links: green solid "raises", red dashed "lowers" (colour, dash and word all differ). */
+  #graph .edge.raises { stroke: var(--raises); stroke-width: 1.8; }
+  #graph .edge.lowers { stroke: var(--lowers); stroke-width: 1.8; stroke-dasharray: 6 4; }
+  #graph .edge-head.raises { fill: var(--raises); }
+  #graph .edge-head.lowers { fill: var(--lowers); }
+  #graph .edge-label.raises { fill: var(--raises); font-style: normal; font-weight: 600; }
+  #graph .edge-label.lowers { fill: var(--lowers); font-style: normal; font-weight: 600; }
+  #legend .raises { color: var(--raises); font-weight: 600; }
+  #legend .lowers { color: var(--lowers); font-weight: 600; }
+  .badge { display: inline-block; vertical-align: 2px; margin-left: 4px; padding: 1px 6px; border-radius: 9px; font-size: 11px; font-weight: 600; color: #111; background: var(--accent); }
+  #details .description { margin: 4px 0 0; }
+  #details .how { color: var(--muted); font-size: 12px; margin: 0 0 3px; }
+  #details .loop { color: var(--accent); }
+  #details .range { color: var(--raises); font-weight: 600; }
+  #details .bands { margin: 0 0 2px; padding-left: 16px; }
   #graph .nb, #graph .nb * { cursor: pointer; }
   #graph .nb:hover text, #graph .nb:focus text { fill: var(--accent); }
   #graph .nb:focus { outline: none; }
@@ -104,7 +119,7 @@
   <h1>Synome</h1>
   <span id="who"></span>
   <div class="search">
-    <input id="search" type="search" placeholder="Search the graph, e.g. stomach" aria-label="Search the graph by name" autocomplete="off"
+    <input id="search" type="search" placeholder="Search, e.g. stomach, ALT, omeprazole" aria-label="Search the graph by name" autocomplete="off"
       role="combobox" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list" maxlength="200" disabled>
     <ul id="search-results" role="listbox" hidden></ul>
   </div>

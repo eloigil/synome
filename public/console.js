@@ -30,6 +30,37 @@ ORDER BY directChildren DESC LIMIT 10`],
 RETURN node, labels(node) AS labels, score
 ORDER BY score DESC LIMIT 20`],
   ['Profile', `MATCH (p:Profile) RETURN p, p.birthDate AS birthDate`],
+  ['Omeprazole → haemoglobin', `// Signed causal paths (no node visited twice): the sign is the product of RAISES (+1) and LOWERS (-1).
+// Lowering paths first: less acid means less iron and B12 absorbed. (Raising paths: fewer bleeding ulcers.)
+MATCH p = (:Medication {id: 'medication:omeprazole'})-[:RAISES|LOWERS]->{1,6}(:Molecule {id: 'molecule:haemoglobin'})
+WHERE all(x IN nodes(p) WHERE single(y IN nodes(p) WHERE y = x))
+WITH p, reduce(s = 1, r IN relationships(p) | s * CASE type(r) WHEN 'RAISES' THEN 1 ELSE -1 END) AS sign
+RETURN CASE sign WHEN 1 THEN 'raises' ELSE 'lowers' END AS effect,
+       reduce(t = nodes(p)[0].name, i IN range(0, length(p) - 1) |
+         t + CASE type(relationships(p)[i]) WHEN 'RAISES' THEN ' ↑ ' ELSE ' ↓ ' END + nodes(p)[i + 1].name) AS path
+ORDER BY sign, length(p) LIMIT 20`],
+  ['My normal ranges', `// The normal range of every marker for the profile's sex and age today
+MATCH (p:Profile)
+WITH p, duration.between(p.birthDate, date()).years AS age
+MATCH (m:Marker)-[:HAS_RANGE]->(r:Range)
+WHERE r.sex IN [p.sex, 'any'] AND r.ageMin <= age AND (r.ageMax IS NULL OR age < r.ageMax)
+RETURN m.panel AS panel, m.name AS marker, r.low AS low, r.high AS high, r.unit AS unit
+ORDER BY panel, marker`],
+  ['What moves ferritin', `// Everything that can raise or lower what the ferritin test measures, within 3 causal steps
+MATCH (:Marker {id: 'marker:ferritin'})-[:MEASURES]->(t)
+MATCH p = (x)-[:RAISES|LOWERS]->{1,3}(t)
+WHERE all(n IN nodes(p) WHERE single(y IN nodes(p) WHERE y = n))
+WITH x, length(p) AS hops,
+     reduce(s = 1, r IN relationships(p) | s * CASE type(r) WHEN 'RAISES' THEN 1 ELSE -1 END) AS sign
+RETURN labels(x)[0] AS type, x.name AS cause, CASE sign WHEN 1 THEN 'raises' ELSE 'lowers' END AS effect, min(hops) AS hops
+ORDER BY hops, type, cause`],
+  ['Causes of fatigue', `// Trace back: conditions whose causal paths (up to 4 steps) raise fatigue
+MATCH p = (c:Condition)-[:RAISES|LOWERS]->{1,4}(:Symptom {id: 'symptom:fatigue'})
+WHERE all(n IN nodes(p) WHERE single(y IN nodes(p) WHERE y = n))
+WITH c, p, reduce(s = 1, r IN relationships(p) | s * CASE type(r) WHEN 'RAISES' THEN 1 ELSE -1 END) AS sign
+WHERE sign = 1
+RETURN c AS condition, min(length(p)) AS hops, count(p) AS paths
+ORDER BY hops, paths DESC LIMIT 40`],
 ];
 
 // One result cell. Nodes, wherever they sit in lists or maps, are buttons that select them in the app,

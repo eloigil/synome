@@ -283,7 +283,7 @@ test('neighbourhood of a known node, capped per relationship group', () => {
   const g = Object.fromEntries(stomach.groups.map((x) => [`${x.type}:${x.out}`, x]));
   assert.deepEqual(g['WITHIN:true'].nodes.map((n) => n.name), ['organ with organ cavity', 'upper gastrointestinal tract']);
   assert.deepEqual(g['DEPICTS:false'].nodes.map((n) => [n.name, n.labels]), [['Stomach', ['Mesh']]]);
-  assert.deepEqual(stomach.meshes, { count: 1, shared: 0 });
+  assert.deepEqual(stomach.meshes, { count: 1, shared: 0, shownOn: [] });
   // A hub: 77 children, 12 returned by default, all of them on request.
   const hub = idOf(conn, 'systemic arterial tree');
   const contains = getNode(conn, hub).groups.find((x) => x.type === 'WITHIN' && !x.out);
@@ -336,14 +336,17 @@ test('search: hits, misses and hostile input', () => {
   }
   // Operators are plain words: "name:stomach" looks for both words, not a field search.
   assert.equal(searchQuery('name:stomach'), 'name* AND stomach*');
-  assert.equal(conn.query('MATCH (n) RETURN count(n) AS n').rows[0].n, 3432 + 2234 + 1);
+  assert.equal(conn.query('MATCH (n) WHERE n.source IS NULL RETURN count(n) AS n').rows[0].n, 3432 + 2234 + 1); // anatomy and profile untouched
 });
 
 test('schema summary', () => {
   const s = schema(store('male').conn);
-  assert.deepEqual(s.labels.map((l) => [l.label, l.count]), [['Mesh', 2234], ['Profile', 1], ['Structure', 3432]]);
+  const count = (label) => s.labels.find((l) => l.label === label)?.count;
+  assert.deepEqual(['Mesh', 'Profile', 'Structure'].map(count), [2234, 1, 3432]);
+  assert.deepEqual(s.labels.map((l) => l.label), ['Condition', 'Marker', 'Medication', 'Mesh', 'Molecule', 'Process', 'Profile', 'Range', 'Structure', 'Symptom', 'System']);
   assert.deepEqual(s.labels.find((l) => l.label === 'Structure').properties, ['fma', 'name']);
-  assert.deepEqual(s.relationships, [{ type: 'DEPICTS', count: 2234 }, { type: 'WITHIN', count: 5711 }]);
+  const rels = Object.fromEntries(s.relationships.map((r) => [r.type, r.count]));
+  assert.deepEqual([rels.DEPICTS, rels.WITHIN], [2234, 5711]);
 });
 
 // Everything a write could change: counts, property keys and values, labels, indexes, constraints.
@@ -548,7 +551,8 @@ test('HTTP: node, meshes, search, schema and console routes', async (t) => {
     assert.equal(r.status, 200, q);
     assert.ok(Array.isArray(r.json.results));
   }
-  assert.equal((await get('/api/schema')).json.labels.length, 3);
+  const labels = (await get('/api/schema')).json.labels.map((l) => l.label);
+  assert.ok(['Structure', 'Mesh', 'Profile', 'Marker', 'Range'].every((l) => labels.includes(l)), labels.join());
 
   const read = await post({ cypher: "MATCH (s:Structure {name: 'stomach'}) RETURN s" });
   assert.equal(read.status, 200);
