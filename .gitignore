@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+# private store and user files (never commit real health data)
+data/
+*.rl-wal
+*.rl-shm
+# raw downloads and large intermediate model files
+raw/
+*.blend
+*.blend1
+.DS_Store
