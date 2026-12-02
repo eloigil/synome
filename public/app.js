@@ -74,7 +74,9 @@ selection.addEventListener('change', async ({ detail: { meshId } }) => {
     const { mesh, structure, parents, children } = await api(`/api/part/${encodeURIComponent(meshId)}`);
     if (request !== lastRequest) return;
     const dl = el('dl');
-    for (const [k, v] of [['FMA id', structure.fma], ['Concept', structure.name], ['System', mesh.system], ['Mesh id', mesh.id]]) dl.append(el('dt', k), el('dd', v));
+    const idLabel = structure.fma.startsWith('FMA') ? 'FMA id' : structure.fma.startsWith('UBERON') ? 'UBERON id' : 'Part id';
+    for (const [k, v] of [[idLabel, structure.fma], ['Concept', structure.name], ['System', mesh.system], ['Mesh id', mesh.id]]) dl.append(el('dt', k), el('dd', v));
+    if (mesh.shared) dl.append(el('dt', 'Model'), el('dd', 'Shared model (male-derived part, fitted to this body)', 'shared'));
     pane.replaceChildren(el('h2', mesh.name), dl, list('Belongs to', parents), list('Contains', children));
   } catch (err) {
     if (request === lastRequest) pane.replaceChildren(el('p', err.message));
@@ -86,7 +88,7 @@ try {
   const me = profile ?? await askProfile();
   $('who').textContent = `${me.sex}, born ${me.birthDate}`;
   $('note').hidden = me.sex !== 'female';
-  await showBody($('view'), $('systems'));
+  await showBody($('view'), $('systems'), `/models/${me.sex}/`);
   $('status').remove();
 } catch (err) {
   $('status').textContent = err.message;

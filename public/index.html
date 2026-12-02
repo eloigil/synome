@@ -34,6 +34,7 @@
   dt { color: var(--muted); }
   dd { margin: 0; }
   .muted { color: var(--muted); }
+  .shared { color: var(--accent); }
   footer { padding: 6px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
   footer a { color: inherit; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; width: min(380px, 92vw); }
@@ -52,7 +53,7 @@
 <header>
   <h1>Synome</h1>
   <span id="who"></span>
-  <span id="note" hidden>The female model arrives in the next feature; the male model is shown for now.</span>
+  <span id="note" hidden>Female body: skin, breasts, organs, brain, spine, sacrum and leg bones are female; the rest of the skeleton (including the hip bones), most muscles, some vessels and a few organs are a shared (male-derived) model fitted to her shape.</span>
 </header>
 <main>
   <div id="view"><div id="systems" aria-label="Show or hide body systems"></div><div id="status">Loading…</div></div>
@@ -62,6 +63,7 @@
   The biology in this app is AI-drafted and unverified. Nothing here is medical advice.
   3D anatomy: BodyParts3D © The Database Center for Life Science, <a href="/models/male/ATTRIBUTION.md">CC BY 4.0</a>,
   adapted files from <a href="https://github.com/ashemag/human-atlas">ashemag/human-atlas</a>.
+  Female body: HuBMAP Human Reference Atlas 3D reference objects, <a href="/models/female/ATTRIBUTION.md">CC BY 4.0</a>.
 </footer>
 
 <dialog id="first-run">

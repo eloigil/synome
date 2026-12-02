@@ -4,7 +4,8 @@ import path from 'node:path';
 import relate from '@relate/relate';
 
 const { Database } = relate;
-const ATLAS_PATH = new URL('./public/models/male/atlas.json', import.meta.url);
+// The female atlas (tools/build-female.mjs) has the same shape; its shared parts are male meshes.
+export const readAtlas = (sex) => JSON.parse(fs.readFileSync(new URL(`./public/models/${sex}/atlas.json`, import.meta.url)));
 
 // Open (or create) the store. One writer per file: the app holds this handle for its whole life.
 export function openStore(file) {
@@ -65,7 +66,9 @@ export function hierarchy(atlas) {
 }
 
 // Build the whole graph in one transaction, so a failure leaves no half-built store.
-export function buildStore(conn, profile, atlas = JSON.parse(fs.readFileSync(ATLAS_PATH))) {
+// Structure.fma is the concept key: an FMA id, or for female-only concepts the HuBMAP crosswalk's
+// UBERON/FMA id, or "HRA:<node>" for a female part the crosswalk does not cover.
+export function buildStore(conn, profile, atlas = readAtlas(profile.sex)) {
   conn.query('CREATE INDEX structure_fma IF NOT EXISTS FOR (s:Structure) ON (s.fma)');
   conn.query('CREATE INDEX mesh_id IF NOT EXISTS FOR (m:Mesh) ON (m.id)');
   const edges = hierarchy(atlas);
@@ -75,8 +78,9 @@ export function buildStore(conn, profile, atlas = JSON.parse(fs.readFileSync(ATL
     conn.query('UNWIND $rows AS r CREATE (:Structure {fma: r.id, name: r.name})',
       { rows: atlas.concepts.map((c) => ({ id: c.id, name: c.name })) });
     conn.query(`UNWIND $rows AS r MATCH (s:Structure {fma: r.conceptId})
-      CREATE (:Mesh {id: r.id, name: r.name, system: r.system})-[:DEPICTS]->(s)`,
-      { rows: atlas.parts.map((p) => ({ id: p.id, name: p.name, system: p.system, conceptId: p.conceptId })) });
+      CREATE (m:Mesh {id: r.id, name: r.name, system: r.system})-[:DEPICTS]->(s)
+      SET m.shared = r.shared`,
+      { rows: atlas.parts.map((p) => ({ id: p.id, name: p.name, system: p.system, conceptId: p.conceptId, shared: p.shared === true })) });
     conn.query(`UNWIND $rows AS r MATCH (c:Structure {fma: r.child}), (p:Structure {fma: r.parent})
       CREATE (c)-[:WITHIN]->(p)`, { rows: edges });
     conn.query('CREATE (:Profile {sex: $sex, birthDate: date($birthDate), createdAt: datetime()})', profile);
@@ -104,7 +108,7 @@ export function getPart(conn, meshId) {
     OPTIONAL MATCH (s)-[:WITHIN]->(p:Structure)
     WITH m, s, collect(DISTINCT p {.fma, .name}) AS parents
     OPTIONAL MATCH (c:Structure)-[:WITHIN]->(s)
-    RETURN m {.id, .name, .system} AS mesh, s {.fma, .name} AS structure, parents,
+    RETURN m {.id, .name, .system, shared: coalesce(m.shared, false)} AS mesh, s {.fma, .name} AS structure, parents,
            collect(DISTINCT c {.fma, .name}) AS children`, { meshId }).rows[0];
   return row ?? null;
 }

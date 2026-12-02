@@ -78,7 +78,7 @@ export function createServer(storePath) {
     }
     const part = pathname.match(/^\/api\/part\/([^/]+)$/);
     if (part && req.method === 'GET') {
-      if (!/^FJ\d+$/.test(part[1])) return send(res, 400, { error: 'Bad mesh id.' });
+      if (!/^[A-Za-z0-9_]{1,100}$/.test(part[1])) return send(res, 400, { error: 'Bad mesh id.' }); // FJ1234, FJ1234M, VH_F_uterus, Allen_…
       if (!conn || !getProfile(conn)) return send(res, 409, { error: 'No profile yet.' });
       const row = getPart(conn, part[1]);
       return row ? send(res, 200, row) : send(res, 404, { error: 'Unknown mesh id.' });
@@ -108,5 +108,19 @@ export function createServer(storePath) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const storePath = process.env.SYNOME_STORE ?? path.join(here, 'data', 'synome.rl');
   const port = Number(process.env.PORT ?? 4747);
-  createServer(storePath).listen(port, '127.0.0.1', () => console.log(`Synome running at http://127.0.0.1:${port}`));
+  const url = `http://127.0.0.1:${port}`;
+  // One plain line and a non-zero exit, no stack trace: the usual cause is a second start.
+  const quit = (line) => { console.error(line); process.exit(1); };
+  let server;
+  try {
+    server = createServer(storePath);
+  } catch (err) {
+    // Relate reports a store held by another process only as "internal error", so name every cause.
+    quit(`Cannot open the store ${storePath} (${err.message}). If Synome is already running, use that window; otherwise another program has the file open or it is damaged.`);
+  }
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') quit(`Port ${port} is in use: Synome is already running at ${url}, or another program uses that port.`);
+    quit(`Cannot start Synome: ${err.message}`);
+  });
+  server.listen(port, '127.0.0.1', () => console.log(`Synome running at ${url}`));
 }

@@ -11,8 +11,10 @@ const COLORS = {
 
 export async function showBody(container, systemsList, base = '/models/male/') {
   const atlas = await fetchOk(base + 'atlas.json').then((r) => r.json());
-  // Chunk URLs in atlas.json are absolute to the original site; we only take the file name.
-  const buffers = await Promise.all(atlas.chunks.map((c) => fetchOk(base + c.url.split('/').pop()).then((r) => r.arrayBuffer())));
+  // The male atlas has chunk URLs absolute to its original site (we take the file name); the female
+  // atlas has URLs relative to its folder, including the male chunks its shared parts reuse.
+  const chunkUrl = (u) => (u.startsWith('/') ? base + u.split('/').pop() : new URL(u, new URL(base, location.href)).pathname);
+  const buffers = await Promise.all(atlas.chunks.map((c) => fetchOk(chunkUrl(c.url)).then((r) => r.arrayBuffer())));
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -43,10 +45,12 @@ export async function showBody(container, systemsList, base = '/models/male/') {
     g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
     const mesh = new THREE.Mesh(g, materials[p.system] ?? fallback);
     mesh.matrixAutoUpdate = false;
+    // Shared parts of the female body are male geometry placed by a fitted matrix.
+    if (p.matrix) mesh.matrix.fromArray(p.matrix);
     mesh.userData.part = p;
     scene.add(mesh);
     meshes.set(p.id, mesh);
-    box.union(g.boundingBox);
+    box.union(g.boundingBox.clone().applyMatrix4(mesh.matrix));
   }
 
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
