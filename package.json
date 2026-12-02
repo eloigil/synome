@@ -1,0 +1,19 @@
+{
+  "name": "synome",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local graph of the human body linked to your own health data, built on Relate.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@relate/relate": "1.5.0",
+    "three": "^0.187.0"
+  }
+}
