@@ -75,6 +75,35 @@ WITH m, r ORDER BY r.date DESC
 WITH m, collect(r)[0] AS latest
 RETURN m.name AS marker, latest.value AS value, latest.unit AS unit, latest.date AS date, latest.status AS status
 ORDER BY marker`],
+  ['What if: omeprazole taken', `// Expected changes downstream of omeprazole (taken), up to 4 steps, each with your latest result of any date
+// (directly, or through a marker that MEASURES it). "mixed" when paths disagree. The app's Explore tab runs the full
+// version (latest result per marker as of a date, recorded symptoms, shortest paths).
+MATCH p = (:Medication {id: 'medication:omeprazole'})-[:RAISES|LOWERS]->{1,4}(t)
+WHERE all(x IN nodes(p) WHERE single(y IN nodes(p) WHERE y = x))
+WITH t, collect(reduce(s = 1, r IN relationships(p) | s * CASE type(r) WHEN 'RAISES' THEN 1 ELSE -1 END)) AS signs, min(length(p)) AS hops
+OPTIONAL MATCH (t)<-[:MEASURES*0..1]-(:Marker)<-[:OF]-(r:Result)
+WITH t, signs, hops, r ORDER BY r.date DESC
+WITH t, signs, hops, collect(r)[0] AS latest
+RETURN t.name AS reached, CASE WHEN all(s IN signs WHERE s = 1) THEN 'up' WHEN all(s IN signs WHERE s = -1) THEN 'down' ELSE 'mixed' END AS expected,
+       hops, latest.value AS yourValue, latest.unit AS unit, latest.status AS status
+ORDER BY status IS NULL, hops, reached`],
+  ['Trace back: fatigue', `// What could lead to fatigue, up to 4 steps upstream, and how many of your abnormal results lie on each path in the
+// direction the path needs (low where it needs low, high where it needs high), using each marker's latest result.
+// Possible explanations to discuss with a doctor, not a diagnosis. The app's Explore tab runs the full version
+// (results as of a date, with your recorded medicines and symptoms shown as context).
+MATCH p = (c)-[:RAISES|LOWERS]->{1,4}(:Symptom {id: 'symptom:fatigue'})
+WHERE all(x IN nodes(p) WHERE single(y IN nodes(p) WHERE y = x))
+WITH p, c, reduce(s = 1, r IN relationships(p) | s * CASE type(r) WHEN 'RAISES' THEN 1 ELSE -1 END) AS need
+WHERE need = 1 OR NOT (c:Condition OR c:Symptom OR c:Medication)
+UNWIND range(0, length(p) - 1) AS i
+WITH p, c, need, nodes(p)[i] AS n, reduce(s = 1, r IN relationships(p)[i..] | s * CASE type(r) WHEN 'RAISES' THEN 1 ELSE -1 END) AS needs
+OPTIONAL MATCH (n)<-[:MEASURES*0..1]-(m:Marker)<-[:OF]-(r:Result)
+WHERE NOT EXISTS { MATCH (m)<-[:OF]-(newer:Result) WHERE newer.date > r.date }
+  AND ((needs = 1 AND r.status = 'high') OR (needs = -1 AND r.status = 'low'))
+WITH p, c, need, collect(DISTINCT r) AS support
+RETURN c.name AS cause, CASE need WHEN 1 THEN 'high / present / taken' ELSE 'low' END AS needs,
+       max(size(support)) AS yourResultsOnPath, min(length(p)) AS hops, count(DISTINCT p) AS paths
+ORDER BY yourResultsOnPath DESC, hops, cause LIMIT 40`],
   ['Causes of fatigue', `// Trace back: conditions whose causal paths (up to 4 steps) raise fatigue
 MATCH p = (c:Condition)-[:RAISES|LOWERS]->{1,4}(:Symptom {id: 'symptom:fatigue'})
 WHERE all(n IN nodes(p) WHERE single(y IN nodes(p) WHERE y = n))
@@ -193,9 +222,11 @@ export function setupConsole(dialog) {
     }
   }
 
-  return function open() {
-    dialog.showModal();
+  // With a query (e.g. "Show Cypher" from Explore): put it in the editor and run it.
+  return function open(cypher) {
+    if (!dialog.open) dialog.showModal();
     editor.focus();
     loadSchema();
+    if (typeof cypher === 'string') { editor.value = cypher; editor.scrollTop = 0; execute(); }
   };
 }

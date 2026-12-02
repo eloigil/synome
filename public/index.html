@@ -37,17 +37,17 @@
   #graph { min-height: 0; display: grid; }
   #graph svg { width: 100%; height: 100%; }
   /* A halo in the pane colour keeps labels readable where edges cross them. */
-  #graph text { fill: var(--text); font-size: 13px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
-  #graph .edge { stroke: #56606c; stroke-width: 1.2; }
-  #graph .edge-head { fill: #56606c; }
-  #graph .edge-label { fill: var(--muted); font-size: 12px; font-style: italic; }
+  :is(#graph, .chain) text { fill: var(--text); font-size: 13px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+  :is(#graph, .chain) .edge { stroke: #56606c; stroke-width: 1.2; }
+  :is(#graph, .chain) .edge-head { fill: #56606c; }
+  :is(#graph, .chain) .edge-label { fill: var(--muted); font-size: 12px; font-style: italic; }
   /* Signed causal links: green solid "raises", red dashed "lowers" (colour, dash and word all differ). */
-  #graph .edge.raises { stroke: var(--raises); stroke-width: 1.8; }
-  #graph .edge.lowers { stroke: var(--lowers); stroke-width: 1.8; stroke-dasharray: 6 4; }
-  #graph .edge-head.raises { fill: var(--raises); }
-  #graph .edge-head.lowers { fill: var(--lowers); }
-  #graph .edge-label.raises { fill: var(--raises); font-style: normal; font-weight: 600; }
-  #graph .edge-label.lowers { fill: var(--lowers); font-style: normal; font-weight: 600; }
+  :is(#graph, .chain) .edge.raises { stroke: var(--raises); stroke-width: 1.8; }
+  :is(#graph, .chain) .edge.lowers { stroke: var(--lowers); stroke-width: 1.8; stroke-dasharray: 6 4; }
+  :is(#graph, .chain) .edge-head.raises { fill: var(--raises); }
+  :is(#graph, .chain) .edge-head.lowers { fill: var(--lowers); }
+  :is(#graph, .chain) .edge-label.raises { fill: var(--raises); font-style: normal; font-weight: 600; }
+  :is(#graph, .chain) .edge-label.lowers { fill: var(--lowers); font-style: normal; font-weight: 600; }
   #legend .raises { color: var(--raises); font-weight: 600; }
   #legend .lowers { color: var(--lowers); font-weight: 600; }
   .badge { display: inline-block; vertical-align: 2px; margin-left: 4px; padding: 1px 6px; border-radius: 9px; font-size: 11px; font-weight: 600; color: #111; background: var(--accent); }
@@ -56,13 +56,13 @@
   #details .loop { color: var(--accent); }
   #details .range { color: var(--raises); font-weight: 600; }
   #details .bands { margin: 0 0 2px; padding-left: 16px; }
-  #graph .nb, #graph .nb * { cursor: pointer; }
-  #graph .nb:hover text, #graph .nb:focus text { fill: var(--accent); }
-  #graph .nb:focus { outline: none; }
-  #graph .nb:focus circle { stroke: var(--accent); stroke-width: 3; }
-  #graph .more { fill: var(--panel); stroke: var(--muted); stroke-dasharray: 3 2; }
-  #graph .centre circle { stroke: var(--accent); stroke-width: 3; }
-  #graph .centre text { font-weight: 600; font-size: 15px; }
+  :is(#graph, .chain) .nb, :is(#graph, .chain) .nb * { cursor: pointer; }
+  :is(#graph, .chain) .nb:hover text, :is(#graph, .chain) .nb:focus text { fill: var(--accent); }
+  :is(#graph, .chain) .nb:focus { outline: none; }
+  :is(#graph, .chain) .nb:focus circle { stroke: var(--accent); stroke-width: 3; }
+  :is(#graph, .chain) .more { fill: var(--panel); stroke: var(--muted); stroke-dasharray: 3 2; }
+  :is(#graph, .chain) .centre circle { stroke: var(--accent); stroke-width: 3; }
+  :is(#graph, .chain) .centre text { font-weight: 600; font-size: 15px; }
   .hint { align-self: center; justify-self: center; padding: 16px; text-align: center; color: var(--muted); }
   #legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 16px; font-size: 12px; border-top: 1px solid var(--line); }
   #legend:empty { display: none; }
@@ -120,7 +120,39 @@
   .tabs button { background: none; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-weight: 600; }
   .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
   #records-pane { overflow: auto; padding: 10px 16px; min-height: 0; }
-  #records-pane[hidden], #graph-pane[hidden] { display: none; }
+  #records-pane[hidden], #graph-pane[hidden], #explore-pane[hidden] { display: none; }
+  /* Explore: what if and trace-back */
+  /* The pane scrolls as a whole; the selected path (chain and its steps) stays in view while the list scrolls. */
+  #explore-pane { overflow: auto; min-height: 0; }
+  .explore-head { padding: 10px 16px 4px; }
+  .explore-head h2 { margin: 0; font-size: 17px; } .explore-head h3 { margin: 6px 0 0; font-size: 15px; color: var(--accent); }
+  .explore-head p { margin: 4px 0; } .explore-head .summary { font-weight: 600; }
+  .explore-head select { font: inherit; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .badge-line { display: inline-block; padding: 2px 8px; border-radius: 9px; font-size: 12px; color: #111; background: var(--accent); }
+  .chain { height: 150px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; background: var(--panel); }
+  .chain:empty { display: none; }
+  .chain svg { width: 100%; height: 100%; display: block; }
+  .chain-steps { padding: 6px 16px; font-size: 13px; max-height: 18vh; overflow: auto; position: sticky; top: 150px; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .chain-steps:empty { display: none; }
+  .chain-steps ol { margin: 4px 0; padding-left: 20px; }
+  .chain-steps b.raises { color: var(--raises); } .chain-steps b.lowers { color: var(--lowers); }
+  .explore-list { padding: 4px 16px 16px; }
+  .explore-list summary { cursor: pointer; font-weight: 600; margin: 8px 0 4px; }
+  ul.rows { list-style: none; margin: 0; padding: 0; }
+  ul.rows .row { padding: 6px 8px; border-bottom: 1px solid var(--line); cursor: pointer; border-left: 3px solid transparent; }
+  ul.rows .row:hover, ul.rows .row:focus { background: var(--bg); outline: none; }
+  ul.rows .row[aria-current] { border-left-color: var(--accent); background: var(--bg); }
+  ul.rows .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .outcome { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .outcome.ok { color: var(--raises); } .outcome.bad { color: var(--bad); } .outcome.warn { color: var(--accent); }
+  .outcome.neutral { color: var(--user); } .outcome.none { color: var(--muted); border-style: dashed; }
+  .dir { font-weight: 600; white-space: nowrap; } .dir.up { color: var(--raises); } .dir.down { color: var(--lowers); } .dir.mixed { color: var(--accent); }
+  .loop { color: var(--accent); }
+  .verdict { font-size: 12px; } .verdict.ok { color: var(--raises); } .verdict.bad { color: var(--bad); } .verdict.neutral { color: var(--user); } .verdict.none { color: var(--muted); }
+  .explore-actions { margin: 6px 0 2px; }
+  .explore-head .recorded { color: var(--user); }
+  .explore-head .notes summary { cursor: pointer; } .explore-head .notes p { margin: 2px 0; }
+  ul.rows .chips { margin-top: 2px; } ul.rows .chips .outcome { font-weight: normal; }
   .toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
   table.list { border-collapse: collapse; width: 100%; font-size: 13px; }
   table.list th, table.list td { text-align: left; vertical-align: top; padding: 3px 6px; border-bottom: 1px solid var(--line); }
@@ -201,6 +233,7 @@
     <div class="tabs" role="tablist">
       <button type="button" role="tab" id="tab-graph" aria-controls="graph-pane" aria-selected="true">Graph</button>
       <button type="button" role="tab" id="tab-records" aria-controls="records-pane" aria-selected="false">My records</button>
+      <button type="button" role="tab" id="tab-explore" aria-controls="explore-pane" aria-selected="false">Explore</button>
     </div>
     <section id="graph-pane" role="tabpanel" aria-labelledby="tab-graph">
       <div id="graph"><p class="hint">Click a body part or search to explore its graph neighbourhood.<br>Untick systems (skin, muscles) to reach inner parts.</p></div>
@@ -208,6 +241,7 @@
       <div id="details" aria-live="polite"></div>
     </section>
     <section id="records-pane" role="tabpanel" aria-labelledby="tab-records" hidden></section>
+    <section id="explore-pane" role="tabpanel" aria-labelledby="tab-explore" hidden></section>
   </div>
 </main>
 <footer>

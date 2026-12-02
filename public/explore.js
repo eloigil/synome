@@ -1,0 +1,227 @@
+// "Explore" tab: what if (expected changes downstream, checked against the user's results) and trace-back (possible
+// causes upstream, ranked by the user's abnormal results on the path). Picking a row draws its path as a chain,
+// highlights it in 3D, and every result can open its exact Cypher in the console. Recomputed when the as-of date or the
+// records change.
+import { selection, select, showPath } from './selection.js';
+import { asOf } from './time.js';
+import { drawChain } from './graph.js';
+import { el, getJson } from './util.js';
+import { STATUS_WORDS, stateWord, loopNote } from './shared.js';
+
+const OUTCOME = {
+  matches: ['Matches', 'ok'], mixed: ['Mixed', 'warn'], contradicts: ['Contradicts', 'bad'], 'in-range': ['In range', 'neutral'],
+  'no-data': ['No data', 'none'], 'not-checked': ['Not checked', 'none'],
+};
+const EXPECTED = { up: '↑ up', down: '↓ down', mixed: '↕ mixed' };
+const VERDICT = { supports: ['lies on the path in the needed direction', 'ok'], against: ['points the other way', 'bad'],
+  'in-range': ['in range', 'neutral'], 'no-range': ['no range', 'none'], context: ['shown, not counted', 'none'] };
+const GROUPS = [['supported', 'At least one of your results lies on the path', true], ['recorded', 'Linked to something you recorded (no results on the path)', true],
+  ['in-range', 'Your results on the path are in range', true], ['against', 'Your results on the path point the other way', true],
+  ['no-data', 'Other possible causes in the graph, no data from you', false]];
+const WHOLE_BODY = 40; // a node shown by more parts than this is not highlighted for a path (it would light up everything)
+const statusWord = (s) => (Object.hasOwn(STATUS_WORDS, s) ? STATUS_WORDS[s] : STATUS_WORDS.unknown).toLowerCase();
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+export function setupExplore(pane, { showTab, openConsole }) {
+  let current = null, data = null, request = 0, picked = null, pickRequest = 0;
+  const head = el('div', null, 'explore-head');
+  const chain = el('div', null, 'chain');
+  const steps = el('div', null, 'chain-steps');
+  const list = el('div', null, 'explore-list');
+  pane.append(head, chain, steps, list);
+  const button = (text, action, cls = 'chip') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
+  const chip = ([text, cls]) => el('span', text, `outcome ${cls}`);
+  const clearPath = () => { picked = null; chain.replaceChildren(); steps.replaceChildren(); };
+
+  head.replaceChildren(el('p', 'Select something in the graph or the body, then choose "What if…" or "Trace back" in its details. Rows in My records offer them too.', 'muted'));
+  selection.addEventListener('explore', ({ detail }) => { current = { hops: 3, ...detail }; showTab('explore'); load(); });
+  asOf.addEventListener('change', () => { if (current) load(); });
+
+  async function load() {
+    const mine = ++request;
+    const { mode, id, dir, hops } = current;
+    head.replaceChildren(el('p', 'Following the paths…', 'muted'));
+    try {
+      const r = await getJson(`/api/${mode}?id=${encodeURIComponent(id)}&dir=${dir}&hops=${hops}&date=${asOf.date}`);
+      if (mine !== request) return;
+      data = { mode, ...r };
+      render();
+    } catch (err) {
+      if (mine !== request) return;
+      data = null;
+      clearPath();
+      head.replaceChildren(el('p', err.message, 'err'));
+      list.replaceChildren();
+    }
+  }
+
+  function controls() {
+    const box = el('div', null, 'toolbar');
+    const hops = el('select');
+    hops.setAttribute('aria-label', 'Step limit');
+    for (let i = 1; i <= data.maxHops; i++) { const o = el('option', `up to ${plural(i, 'step')}`); o.value = i; o.selected = i === data.hops; hops.append(o); }
+    hops.addEventListener('change', () => { current.hops = Number(hops.value); load(); });
+    if (data.mode === 'whatif') box.append(button(`Switch to ${stateWord(data.start.type, current.dir === 'high' ? -1 : 1)}`, () => { current.dir = current.dir === 'high' ? 'low' : 'high'; load(); }));
+    box.append(hops, button('Show Cypher', () => openConsole(data.cypher)));
+    return box;
+  }
+
+  // Compact: title, (heading and notice), summary, the person's recorded state, controls; the rest behind a <details>.
+  function render() {
+    const s = data.start;
+    const presence = ['Medication', 'Condition', 'Symptom'].includes(s.type);
+    const title = data.mode === 'whatif' ? `What if ${s.name} ${presence ? 'is' : 'were'} ${s.state}` : `Trace back: ${s.name}${presence ? '' : ` (${s.state})`}`;
+    const parts = [el('h2', title)];
+    if (data.mode === 'traceback') parts.push(el('h3', data.heading), el('p', data.notice, 'badge-line'));
+    if (s.via) parts.push(el('p', s.via, 'recorded'));
+    parts.push(el('p', data.summary, 'summary'));
+    if (data.recorded) parts.push(el('p', data.recorded, 'recorded'));
+    parts.push(controls());
+    const notes = [`As of ${data.date}.`];
+    if (data.capped) notes.push(data.completeTo ? `Too many paths at ${plural(data.hops, 'step')}: the answer is complete up to ${plural(data.completeTo, 'step')}.`
+      : 'Too many paths even at 1 step: only some are shown.');
+    else if (data.rows.length && data.hops < data.maxHops) notes.push(`Chains longer than ${plural(data.hops, 'step')} are left out; raise the step limit to include them.`);
+    if (!data.rows.length && data.hops < data.maxHops && !/measurement/.test(data.summary)) notes.push('Try more steps.');
+    if (!asOf.state?.results?.length) notes.push(`No results as of ${data.date}, so nothing can be checked yet.`);
+    const more = el('details', null, 'notes muted small');
+    more.append(el('summary', data.mode === 'traceback' ? 'How is this ranked?' : 'Notes'));
+    if (data.mode === 'traceback') more.append(el('p', data.order));
+    more.append(el('p', notes.join(' ')));
+    parts.push(more);
+    head.replaceChildren(...parts);
+    clearPath();
+    list.replaceChildren(...(data.mode === 'whatif' ? whatIfRows() : traceRows()));
+  }
+
+  // ---------- rows ----------
+  function row(r, main, extra) {
+    const li = el('li', null, 'row');
+    li.tabIndex = 0;
+    li.setAttribute('role', 'button');
+    li.append(...main);
+    if (extra) li.append(extra);
+    const go = () => pick(r, 0, li);
+    li.addEventListener('click', go);
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    return li;
+  }
+  const meta = (r) => el('span', `${r.type.toLowerCase()} · ${plural(r.hops, 'step')}`, 'muted');
+
+  function whatIfRows() {
+    const ul = el('ul', null, 'rows');
+    // Asking the opposite of what the person recorded: their records describe the other case, so they are shown neutrally.
+    const other = data.opposite ? `Your records (with ${data.start.name.toLowerCase()} ${stateWord(data.start.type, current.dir === 'high' ? -1 : 1)})` : null;
+    for (const r of data.rows) {
+      const line = el('div', null, 'line');
+      line.append(other ? chip([r.evidence.length ? other : 'No data', 'none']) : chip(OUTCOME[r.outcome]), ' ', el('span', EXPECTED[r.expected], `dir ${r.expected}`), ' ', el('b', r.name), ' ', meta(r),
+        r.pathCount > 1 ? el('span', ` · ${r.pathCount} paths`, 'muted') : '');
+      const sub = el('div', null, 'sub');
+      for (const x of r.evidence) {
+        const what = x.kind === 'Result' ? `Your ${x.of}: ${x.value ?? x.valueText ?? '?'}${x.unit ? ' ' + x.unit : ''} on ${x.date} (${statusWord(x.status)})`
+          : `You recorded ${x.of} since ${x.date}`;
+        // e.g. "your records (with ibuprofen taken): bone pain recorded"
+        const plain = x.kind === 'Result' ? what.replace(/^Your /, '') : `${x.of.toLowerCase()} recorded`;
+        sub.append(el('div', other ? `${other.toLowerCase()}: ${plain}` : `${what}: ${OUTCOME[x.outcome][0].toLowerCase()}`));
+      }
+      if (r.note && !(other && r.outcome === 'not-checked')) sub.append(el('div', r.note));
+      if (r.loops.length) sub.append(el('div', loopNote(r.loops), 'loop'));
+      ul.append(row(r, [line], sub));
+    }
+    return [ul];
+  }
+
+  function traceRows() {
+    return GROUPS.map(([g, title, open]) => {
+      const rows = data.rows.filter((r) => r.group === g);
+      if (!rows.length) return '';
+      const box = el('details', null, 'group');
+      box.open = open;
+      box.append(el('summary', `${title} (${rows.length})`));
+      const ul = el('ul', null, 'rows');
+      for (const r of rows) {
+        const line = el('div', null, 'line');
+        line.append(el('span', 'Could be linked to: ', 'muted'), el('b', r.words), ' ', meta(r), r.otherPaths ? el('span', ` · ${plural(r.otherPaths, 'other path')}`, 'muted') : '');
+        const chips = el('div', null, 'chips');
+        if (r.support) chips.append(chip([`${r.support} of your results lie${r.support === 1 ? 's' : ''} on this path`, 'ok']), ' ');
+        if (r.counter) chips.append(chip([`${r.counter} of your results point${r.counter === 1 ? 's' : ''} the other way`, 'bad']), ' ');
+        if (r.inRange) chips.append(chip([`${r.inRange} in range`, 'neutral']), ' ');
+        for (const c of r.context) chips.append(chip([c, 'none']), ' ');
+        const sub = el('div', r.best.text, 'sub');
+        if (r.best.loops.length) sub.append(el('div', loopNote(r.best.loops), 'loop'));
+        ul.append(row(r, chips.childNodes.length ? [line, chips] : [line], sub));
+      }
+      box.append(ul);
+      return box;
+    });
+  }
+
+  // ---------- the picked row: chain, steps with how, 3D ----------
+  function pathOf(r, k) { return data.mode === 'whatif' ? r.paths[k] : r.best; }
+  function chainNodes(r, path) {
+    const st = path.steps;
+    // A possible cause: "if present", "if taken", "low".
+    const first = data.mode === 'whatif' ? stateWord(st[0].from.type, current.dir === 'high' ? 1 : -1)
+      : ['Medication', 'Condition', 'Symptom'].includes(r.type) ? `if ${stateWord(r.type, 1)}` : stateWord(r.type, r.need === 'up' ? 1 : -1);
+    const nodes = [{ ...st[0].from, note: first }, ...st.map((t) => ({ ...t.to, note: t.effect === 'up' ? '↑' : '↓' }))];
+    if (data.mode === 'traceback') {
+      path.nodes.forEach((n, i) => { const v = n.records.find((x) => x.kind === 'Result'); if (v) nodes[i].note = `${nodes[i].note} · your ${v.of.toLowerCase() === n.name.toLowerCase() ? '' : `${v.of} `}${v.value ?? v.valueText} ${v.unit ?? ''}`.trimEnd(); });
+    }
+    return nodes;
+  }
+  const verdictLine = (x) => el('div', `${x.text}: ${VERDICT[x.verdict][0]}`, `verdict ${VERDICT[x.verdict][1]}`);
+
+  function draw() {
+    const { r, k, wholeBody } = picked;
+    const path = pathOf(r, k);
+    drawChain(chain, chainNodes(r, path), path.steps.map((t) => t.sign), (id) => { select(id, 'explore'); showTab('graph'); });
+    const parts = [];
+    if (data.mode === 'traceback' && path.nodes[0].records.length) {
+      const first = el('div');
+      first.append(el('b', `${path.steps[0].from.name}: `), ...path.nodes[0].records.map(verdictLine));
+      parts.push(first);
+    }
+    const ol = el('ol');
+    path.steps.forEach((t, i) => {
+      const li = el('li');
+      li.append(el('b', `${t.from.name} ${t.sign} ${t.to.name}`, t.sign), `: ${t.how ?? ''}`);
+      if (t.loop) li.append(el('div', loopNote([t.loop]), 'loop'));
+      if (data.mode === 'traceback') for (const x of path.nodes[i + 1]?.records ?? []) li.append(verdictLine(x));
+      ol.append(li);
+    });
+    parts.push(ol);
+    if (wholeBody?.length) parts.push(el('p', `Whole-body, not highlighted in 3D: ${wholeBody.join(', ')}.`, 'muted small'));
+    if (data.mode === 'whatif' && r.paths.length > 1) {
+      const other = el('div', null, 'toolbar');
+      r.paths.forEach((p, j) => { const b = button(`Path ${j + 1}: ${EXPECTED[p.dir]}, ${plural(p.hops, 'step')}`, () => pick(r, j, list.querySelector('.row[aria-current]'))); if (j === k) b.setAttribute('aria-pressed', 'true'); other.append(b); });
+      if (r.pathCount > r.paths.length) other.append(el('span', `${r.pathCount - r.paths.length} longer path${r.pathCount - r.paths.length === 1 ? '' : 's'} not shown`, 'muted small'));
+      parts.push(other);
+    }
+    steps.replaceChildren(...parts);
+  }
+
+  // Picking a row: draw its path, then highlight in 3D only the nodes with a specific place (hubs such as haemoglobin
+  // are shown by hundreds of parts and would light up the whole body).
+  async function pick(r, k, li) {
+    picked = { r, k, wholeBody: [] };
+    for (const x of list.querySelectorAll('.row[aria-current]')) x.removeAttribute('aria-current');
+    li?.setAttribute('aria-current', 'true');
+    draw();
+    const mine = ++pickRequest;
+    const nodes = chainNodes(r, pathOf(r, k));
+    try {
+      const sets = await Promise.all(nodes.map((n) => getJson(`/api/meshes?id=${encodeURIComponent(n.id)}`)));
+      if (mine !== pickRequest || picked?.r !== r) return;
+      const wide = nodes.filter((n, i) => sets[i].meshes.length > WHOLE_BODY).map((n) => n.name);
+      showPath(sets.filter((x) => x.meshes.length <= WHOLE_BODY).flatMap((x) => x.meshes));
+      if (wide.length) { picked.wholeBody = wide; draw(); }
+    } catch (err) { console.warn(err.message); }
+  }
+
+  // Redraw the chain when the pane changes size (it is drawn at the pane's pixel width).
+  let width = 0;
+  new ResizeObserver(() => {
+    if (!picked || !chain.clientWidth || chain.clientWidth === width) return;
+    width = chain.clientWidth;
+    draw();
+  }).observe(chain);
+}

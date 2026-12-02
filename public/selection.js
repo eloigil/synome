@@ -8,3 +8,8 @@ export function select(id, source = null) {
   selection.id = id;
   selection.dispatchEvent(new CustomEvent('change', { detail: { id, source } }));
 }
+
+// Requests for the Explore tab ({ mode: 'whatif' | 'traceback', id, dir: 'high' | 'low' }), and the 3D parts (mesh ids)
+// of a path for the body to highlight together without moving the camera ({ meshes }); a later select() replaces it.
+export const explore = (detail) => selection.dispatchEvent(new CustomEvent('explore', { detail }));
+export const showPath = (meshes) => selection.dispatchEvent(new CustomEvent('path', { detail: { meshes } }));

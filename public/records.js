@@ -1,6 +1,6 @@
 // "My records" tab: the user's own records by kind and their documents, with add, edit and delete. Rows select the
 // graph node they are about (so the graph and 3D follow). Later features (timelines, dashboards) extend this tab.
-import { select, selection } from './selection.js';
+import { select, selection, explore } from './selection.js';
 import { asOf, recordsChanged, today } from './time.js';
 import { openConfirm } from './confirm.js';
 import { el, getJson, ask, flash } from './util.js';
@@ -118,6 +118,10 @@ export function setupRecords(pane, { showTab, docDialog }) {
         if (later(r)) { row.className = 'later'; row.title = `After the as-of date (${asOf.date})`; }
         for (const c of cells(r)) { const td = el('td'); td.append(c ?? ''); row.append(td); }
         const actions = el('td', null, 'actions');
+        // A symptom or condition, or a result outside its range: what could cause it?
+        const why = r.target && ((r.kind === 'episode') || (r.kind === 'result' && (r.status === 'low' || r.status === 'high')));
+        if (why) actions.append(button('Trace back', () => explore({ mode: 'traceback', id: r.target.id, dir: r.kind === 'result' ? r.status : 'high' })), ' ');
+        if (r.kind === 'taking' && r.target) actions.append(button('What if', () => explore({ mode: 'whatif', id: r.target.id, dir: 'high' })), ' ');
         actions.append(button('Edit', () => openConfirm({ rows: [asInput(r)], title: 'Edit record', defaultDate: r.date ?? r.start })), ' ', button('Delete', () => remove(r)));
         if (r.note) row.title = `Note: ${r.note}`;
         row.append(actions);

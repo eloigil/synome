@@ -8,6 +8,7 @@ import { ensureKnowledge, markerRanges, KNOWLEDGE_LABELS } from './knowledge.js'
 import { previewRecords, saveRecords, listRecords, deleteRecord, stateAt, latestResult, createDocument, deleteDocument, documentFile,
   profileChangePlan, checkProfileChange, isNoChange, changeProfile, backupStore, isRealDate, today, MAX_FILE } from './records.js';
 import { own } from './public/shared.js';
+import { whatIf, traceBack, readParams } from './explore.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
@@ -88,6 +89,14 @@ export function createServer(storePath) {
   // Stores built before an index or the knowledge layer existed, or with an older seed, are brought up to date.
   if (conn) { ensureIndexes(conn); ensureKnowledge(conn); }
   let consoleConn = null, consoleBusy = false; // the console gets its own connection (own transaction and timeout)
+  // What if and trace-back too (queryAsync with a timeout), one at a time on that connection.
+  let analysisConn = null, analysisQueue = Promise.resolve(), analyses = 0;
+  const analyse = (fn) => {
+    analyses++;
+    const p = analysisQueue.then(() => fn(analysisConn ??= db.connect()));
+    analysisQueue = p.catch(() => {});
+    return p.finally(() => { analyses--; });
+  };
 
   // Requiring JSON forces a CORS preflight, so other websites cannot post here.
   const isJson = (req) => /^application\/json\s*(;\s*charset=[\w-]+\s*)?$/i.test(req.headers['content-type'] ?? '');
@@ -96,7 +105,7 @@ export function createServer(storePath) {
   const methods = (p) => (p === '/api/profile' || p === '/api/records' ? ['GET', 'POST']
     : ['/api/query', '/api/records/preview', '/api/documents', '/api/profile/change'].includes(p) ? ['POST']
     : /^\/api\/(records|documents)\/[^/]+$/.test(p) ? ['DELETE']
-    : ['/api/node', '/api/meshes', '/api/search', '/api/schema', '/api/state'].includes(p) || /^\/api\/part\/[^/]+$/.test(p) || /^\/api\/documents\/[^/]+\/file$/.test(p) ? ['GET'] : null);
+    : ['/api/node', '/api/meshes', '/api/search', '/api/schema', '/api/state', '/api/whatif', '/api/traceback'].includes(p) || /^\/api\/part\/[^/]+$/.test(p) || /^\/api\/documents\/[^/]+\/file$/.test(p) ? ['GET'] : null);
   const SEARCHABLE = new Set(['Structure', ...KNOWLEDGE_LABELS]);
   const asOfParam = (query) => {
     const d = query.get('asOf');
@@ -171,6 +180,10 @@ export function createServer(storePath) {
     if (pathname === '/api/state') {
       return send(res, 200, stateAt(conn, query.get('date') || today()));
     }
+    if (pathname === '/api/whatif' || pathname === '/api/traceback') {
+      const params = readParams(query);
+      return send(res, 200, await analyse((c) => (pathname === '/api/whatif' ? whatIf : traceBack)(c, params)));
+    }
     if (pathname === '/api/documents') return send(res, 201, createDocument(conn, storePath, await json(req, Math.ceil(MAX_FILE / 3) * 4 + 300_000)));
     const del = pathname.match(/^\/api\/(records|documents)\/([^/]+)$/);
     if (del) {
@@ -192,7 +205,7 @@ export function createServer(storePath) {
       // Everything that can refuse the change is checked first: a refused change makes no backup.
       checkProfileChange(conn, profile, body.mode, body.confirm, { typed: true });
       if (isNoChange(conn, profile, body.mode)) return send(res, 200, { profile, unchanged: true });
-      if (consoleBusy) return send(res, 503, { error: 'A console query is running; try again in a moment.' });
+      if (consoleBusy || analyses) return send(res, 503, { error: 'A query is running; try again in a moment.' });
       // Then the backup; a change that still fails rolls back, and the backup is there either way.
       const backup = backupStore(db, conn, storePath);
       const result = changeProfile(conn, storePath, profile, body.mode);

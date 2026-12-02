@@ -1,10 +1,10 @@
 // Graph pane: the selected node in the centre, its neighbours around it grouped by relationship type
 // and direction, and the node's details below. Labels and types come from the server, so node types
 // added later need no change here.
-import { selection, select } from './selection.js';
+import { selection, select, explore } from './selection.js';
 import { asOf, today } from './time.js';
 import { el, getJson } from './util.js';
-import { statusText, valueWithUnit } from './shared.js';
+import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES } from './shared.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const PER_GROUP = 8; // drawn per group; the rest sit behind a "+k more" node
@@ -58,6 +58,42 @@ function svg(tag, attrs, parent) {
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
   parent?.append(e);
   return e;
+}
+
+// A causal path as a left-to-right chain: nodes with their direction (↑ / ↓) and signed, labelled arrows between
+// them. `nodes`: [{ id, name, type, note }] (note: "taken", "↓", …), `links`: ['raises' | 'lowers', …] (one fewer).
+// Clicking a node calls onPick(id). Labels alternate above and below, so long names have room.
+export function drawChain(box, nodes, links, onPick) {
+  const W = Math.max(box.clientWidth || box.parentElement?.clientWidth || 0, 320), H = 150, R = 9; // drawn while still hidden: the parent's width
+  const gap = (W - 80) / Math.max(nodes.length - 1, 1);
+  const chars = Math.max(10, Math.floor((nodes.length > 2 ? gap * 1.9 : W / 2) / 7.2));
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Path: ${nodes.map((n) => n.name).join(', then ')}` });
+  const defs = svg('defs', {}, root);
+  for (const kind of ['raises', 'lowers']) {
+    const arrow = svg('marker', { id: `chain-${kind}`, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs);
+    svg('path', { d: 'M0,0 L10,5 L0,10 z', class: `edge-head ${kind}` }, arrow);
+  }
+  const x = (i) => (nodes.length === 1 ? W / 2 : 40 + i * gap), y = H / 2;
+  links.forEach((sign, i) => {
+    svg('line', { x1: x(i) + R + 2, y1: y, x2: x(i + 1) - R - 3, y2: y, class: `edge ${sign}`, 'marker-end': `url(#chain-${sign})` }, root);
+    svg('text', { x: (x(i) + x(i + 1)) / 2, y: y + (i % 2 ? -8 : 16), class: `edge-label ${sign}`, 'text-anchor': 'middle' }, root).textContent = sign;
+  });
+  nodes.forEach((n, i) => {
+    const g = svg('g', { class: 'nb', transform: `translate(${x(i)},${y})` }, root);
+    svg('circle', { r: R, fill: labelColor(n.type ?? 'Node') }, g);
+    const up = i % 2 === 0;
+    const anchor = nodes.length > 1 && i === 0 ? 'start' : nodes.length > 1 && i === nodes.length - 1 ? 'end' : 'middle';
+    const dx = anchor === 'start' ? -R : anchor === 'end' ? R : 0;
+    svg('text', { x: dx, y: up ? -30 : 42, 'text-anchor': anchor }, g).textContent = short(n.name, chars);
+    if (n.note) svg('text', { x: dx, y: up ? -14 : 58, 'text-anchor': anchor, class: 'edge-label' }, g).textContent = n.note;
+    svg('title', {}, g).textContent = `${n.name} (${n.type})${n.note ? ': ' + n.note : ''}`;
+    g.setAttribute('tabindex', '0');
+    g.setAttribute('role', 'button');
+    g.setAttribute('aria-label', `Show ${n.name} in the graph`);
+    g.addEventListener('click', () => onPick(n.id));
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(n.id); } });
+  });
+  box.replaceChildren(root);
 }
 
 export function showGraph(svgBox, legend, details) {
@@ -239,6 +275,8 @@ export function showGraph(svgBox, legend, details) {
     if (mine) title.append(' ', el('span', 'Your data', 'badge user'));
     const parts = [title];
     if (p.description) parts.push(el('p', p.description, 'description'));
+    const actions = exploreActions(node, groups, latest);
+    if (actions) parts.push(actions);
     parts.push(dl);
     for (const g of groups) {
       const section = el('section');
@@ -255,6 +293,21 @@ export function showGraph(svgBox, legend, details) {
       parts.push(section);
     }
     details.replaceChildren(...parts);
+  }
+
+  // What if / trace back, for knowledge nodes in the causal network (a marker through what it measures), seed or added later.
+  function exploreActions(node, groups, latest) {
+    const type = node.labels.find((l) => CAUSAL_TYPES.includes(l));
+    const causal = groups.some((g) => SIGN[g.type]) || (type === 'Marker' && groups.some((g) => g.type === 'MEASURES' && g.out));
+    if (!type || !causal) return null;
+    const [hi, lo] = [stateWord(type, 1), stateWord(type, -1)];
+    const box = el('div', null, 'toolbar explore-actions');
+    const add = (text, detail) => { const b = el('button', text, 'chip'); b.type = 'button'; b.addEventListener('click', () => explore({ id: node.id, ...detail })); box.append(b); };
+    add(`What if ${hi === 'high' ? 'this were high' : hi}`, { mode: 'whatif', dir: 'high' });
+    add(`What if ${lo}`, { mode: 'whatif', dir: 'low' });
+    if (type === 'Symptom' || type === 'Condition') add('Trace back: what could cause this?', { mode: 'traceback', dir: 'high' });
+    if (type === 'Marker' && (latest?.status === 'low' || latest?.status === 'high')) add(`Trace back: why could this be ${latest.status}?`, { mode: 'traceback', dir: latest.status });
+    return box;
   }
 
   // Expand one group in the details list (a hub can have hundreds of neighbours; the graph keeps its cap).

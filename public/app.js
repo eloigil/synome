@@ -4,6 +4,7 @@ import { showBody } from './body.js';
 import { showGraph } from './graph.js';
 import { setupConsole } from './console.js';
 import { setupRecords } from './records.js';
+import { setupExplore } from './explore.js';
 import { asOf, setAsOf, recordsChanged, today } from './time.js';
 import { el, getJson as api, postJson, flash } from './util.js';
 
@@ -91,9 +92,9 @@ function setupSearch(input, list) {
   input.addEventListener('blur', () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); });
 }
 
-// Graph | My records tabs on the right pane.
+// Graph | My records | Explore tabs on the right pane.
 function setupTabs() {
-  const tabs = { graph: $('tab-graph'), records: $('tab-records') };
+  const tabs = { graph: $('tab-graph'), records: $('tab-records'), explore: $('tab-explore') };
   const show = (name) => {
     for (const [k, b] of Object.entries(tabs)) {
       b.setAttribute('aria-selected', String(k === name));
@@ -189,12 +190,13 @@ try {
   setupRecords($('records-pane'), { showTab, docDialog: $('doc-dialog') });
   setupTime(me.birthDate);
   setupProfileChange(me);
+  const openConsole = setupConsole($('console'));
+  setupExplore($('explore-pane'), { showTab, openConsole });
   $('edit-profile').hidden = false;
   recordsChanged(); // first state of the person (today)
   try { const m = sessionStorage.getItem('synome-flash'); if (m) { sessionStorage.removeItem('synome-flash'); flash(m); } } catch {}
   setupSearch($('search'), $('search-results'));
-  const openConsole = setupConsole($('console'));
-  $('open-console').addEventListener('click', openConsole);
+  $('open-console').addEventListener('click', () => openConsole());
   $('open-console').hidden = false;
   $('search').disabled = false;
   await showBody($('view'), $('systems'), `/models/${me.sex}/`, $('tint'));

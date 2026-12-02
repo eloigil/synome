@@ -61,3 +61,13 @@ export const valueWithUnit = (r) => (r.value == null ? r.valueText ?? ''
 // Yes/no tests (unit "result (0 negative, 1 positive)"): the words "negative" / "positive" mean 0 / 1.
 export const isYesNo = (unit) => typeof unit === 'string' && unit.startsWith('result (0 negative, 1 positive)');
 export const yesNoValue = (text) => { const w = String(text).trim().toLowerCase(); return w === 'negative' ? 0 : w === 'positive' ? 1 : undefined; };
+
+// The state of a graph node in words, for what if and trace-back: a medicine is taken or not, a symptom or condition
+// present or absent, anything else high or low (d > 0: the first).
+export const PRESENCE_TYPES = ['Medication', 'Condition', 'Symptom'];
+export const stateWord = (type, d) => (type === 'Medication' ? (d > 0 ? 'taken' : 'not taken')
+  : PRESENCE_TYPES.includes(type) ? (d > 0 ? 'present' : 'absent') : d > 0 ? 'high' : 'low');
+// Labels that take part in the causal network (what if and trace-back start only from these).
+export const CAUSAL_TYPES = ['Process', 'Molecule', 'Marker', 'Condition', 'Symptom', 'Medication'];
+// "Part of the thyroid feedback loop: …" for one or more loop names.
+export const loopNote = (names) => `Part of the ${names.join(' and the ')} loop: the body adjusts this, so a high or low value can be a reaction rather than a cause.`;

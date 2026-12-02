@@ -112,16 +112,18 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     selected = []; overlays = [];
   };
   // Also run once the body has loaded, for a selection made (by search or graph) while it was loading.
-  async function show(id, source) {
+  async function show(nodes, source) {
     const mine = ++request;
     let ids = [];
-    if (id) {
-      try { ids = (await getJson(`/api/meshes?id=${encodeURIComponent(id)}`)).meshes; }
-      catch (err) { console.warn(err.message); }
-    }
+    try { ids = (await Promise.all(nodes.map((id) => getJson(`/api/meshes?id=${encodeURIComponent(id)}`)))).flatMap((r) => r.meshes); }
+    catch (err) { console.warn(err.message); }
     if (mine !== request) return;
+    paint(ids, source !== 'body');
+  }
+  // Highlight these meshes; `frame`: also move the camera to them.
+  function paint(ids, frame) {
     clear();
-    selected = ids.map((i) => meshes.get(i)).filter(Boolean);
+    selected = [...new Set(ids)].map((i) => meshes.get(i)).filter(Boolean);
     if (!selected.length) return render();
     const focus = new THREE.Box3();
     for (const m of selected) {
@@ -136,8 +138,8 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       overlays.push(o);
       focus.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrix));
     }
-    // Frame what was picked elsewhere (graph, search); a click in 3D keeps the user's view.
-    if (source !== 'body') {
+    // Frame what was picked elsewhere (graph, search); a click in 3D and a path from Explore keep the user's view.
+    if (frame) {
       const sphere = focus.getBoundingSphere(new THREE.Sphere());
       const dist = Math.max(sphere.radius, 0.04) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.8;
       const dir = camera.position.clone().sub(controls.target).normalize();
@@ -147,7 +149,8 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     }
     render();
   }
-  selection.addEventListener('change', ({ detail: { id, source } }) => show(id, source));
+  selection.addEventListener('change', ({ detail: { id, source } }) => show(id ? [id] : [], source));
+  selection.addEventListener('path', ({ detail: { meshes } }) => { request++; paint(meshes, false); });
 
   // Tint as of the slider's date; the selection highlight wins over the tint.
   function applyTint() {
@@ -200,5 +203,5 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     systemsList.append(label);
   }
   applyTint();
-  if (selection.id) show(selection.id, 'load');
+  if (selection.id) show([selection.id], 'load');
 }

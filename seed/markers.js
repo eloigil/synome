@@ -45,8 +45,10 @@ export default [
     { aliases: ['Hp'], ranges: [['any', ADULT, null, 0.3, 2.0]] }),
 
   // ---------- iron, B12, folate ----------
-  m('ferritin', 'Ferritin', 'µg/L', 'Iron studies', 'Reflects the body\'s iron stores; low means iron deficiency, but inflammation can push it up.',
-    { aliases: ['serum ferritin', 'FER'], alt: ['ng/mL', 1], MEASURES: ['molecule:ferritin'],
+  m('ferritin', 'Ferritin', 'µg/L', 'Iron studies', 'Reflects the body\'s iron stores; low means iron deficiency. Inflammation also raises ferritin, so a high value does not always mean high iron.',
+    // Ferritin is the protein that stores iron, so the test reads the iron stores too (low ferritin: low iron); the
+    // link inflammation RAISES ferritin explains a high ferritin with normal iron.
+    { aliases: ['serum ferritin', 'FER'], alt: ['ng/mL', 1], MEASURES: ['molecule:ferritin', 'molecule:iron'],
       ranges: [['male', ADULT, null, 30, 400], ['female', ADULT, null, 15, 150]] }),
   m('serum-iron', 'Serum iron', 'µmol/L', 'Iron studies', 'The iron circulating in the blood right now; it swings during the day.',
     { aliases: ['iron', 'Fe', 'plasma iron'], alt: ['µg/dL', 5.585], MEASURES: ['molecule:iron'], ranges: [['any', ADULT, null, 10, 30]] }),
@@ -241,8 +243,9 @@ export default [
     { aliases: ['P1NP', 'PINP', 'bone formation marker'], MEASURES: ['process:bone-formation'], ranges: [['female', 30, 45, 15, 59], ['female', 55, null, 16, 74]] }),
 
   // ---------- inflammation and immunity ----------
+  // The routine test for inflammation, so it also reads the inflammation process itself.
   m('crp', 'C-reactive protein', 'mg/L', 'Inflammation', 'Rises within hours of inflammation or infection.',
-    { aliases: ['CRP'], MEASURES: ['molecule:crp'], ranges: [['any', 1, null, null, 5]] }),
+    { aliases: ['CRP'], MEASURES: ['molecule:crp', 'process:inflammation'], ranges: [['any', 1, null, null, 5]] }),
   m('hs-crp', 'High-sensitivity CRP', 'mg/L', 'Inflammation', 'A sensitive CRP test used for heart risk: under 1 is low risk, over 3 higher risk.',
     { aliases: ['hsCRP', 'hs-CRP', 'cardiac CRP'], MEASURES: ['molecule:crp'], ranges: [['any', ADULT, null, null, 3]] }),
   m('procalcitonin', 'Procalcitonin', 'µg/L', 'Inflammation', 'Rises with bacterial infection much more than with viral infection.',
