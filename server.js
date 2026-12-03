@@ -10,6 +10,7 @@ import { recomputeStatuses, previewRecords, saveRecords, listRecords, deleteReco
   profileChangePlan, checkProfileChange, isNoChange, changeProfile, backupStore, isRealDate, today, MAX_FILE } from './records.js';
 import { own } from './public/shared.js';
 import { whatIf, traceBack, readParams } from './explore.js';
+import { createChat, anthropicClient, listHypotheses, deleteHypothesis, MODEL, MAX_MESSAGE } from './chat.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
@@ -84,7 +85,8 @@ function readJson(req, limit = 10_000) {
   });
 }
 
-export function createServer(storePath) {
+// options.chatClient: the Anthropic client for the chat (tests pass a fake; null = no key). Default: from ANTHROPIC_API_KEY.
+export function createServer(storePath, options = {}) {
   let db = fs.existsSync(storePath) ? openStore(storePath) : null;
   let conn = db?.connect() ?? null;
   // Stores built before an index or the knowledge layer existed, or with an older seed, are brought up to date.
@@ -99,12 +101,28 @@ export function createServer(storePath) {
     analysisQueue = p.catch(() => {});
     return p.finally(() => { analyses--; });
   };
+  // The console's guard (EXPLAIN classification, always rolled back, timeout, row cap), for the console and the chat.
+  async function runConsole(cypher) {
+    if (consoleBusy) throw Object.assign(new Error('Another console query is still running; try again in a moment.'), { status: 503, busy: true });
+    consoleBusy = true;
+    try {
+      consoleConn ??= db.connect();
+      return await consoleQuery(consoleConn, cypher);
+    } finally {
+      consoleBusy = false;
+    }
+  }
+  const client = Object.hasOwn(options, 'chatClient') ? options.chatClient : anthropicClient();
+  const chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse } }) : null;
 
   // Requiring JSON forces a CORS preflight, so other websites cannot post here.
   const isJson = (req) => /^application\/json\s*(;\s*charset=[\w-]+\s*)?$/i.test(req.headers['content-type'] ?? '');
 
   // Known routes and their methods: anything else is 404, a wrong method 405.
   const methods = (p) => (p === '/api/profile' || p === '/api/records' ? ['GET', 'POST']
+    : ['/api/chat', '/api/chat/ack', '/api/chat/stop', '/api/chat/reset'].includes(p) ? ['POST']
+    : /^\/api\/hypotheses\/[^/]+$/.test(p) ? ['DELETE']
+    : ['/api/ai', '/api/hypotheses'].includes(p) ? ['GET']
     : ['/api/query', '/api/records/preview', '/api/documents', '/api/profile/change', '/api/charts'].includes(p) ? ['POST']
     : /^\/api\/(records|documents)\/[^/]+$/.test(p) ? ['DELETE']
     : /^\/api\/charts\/[^/]+$/.test(p) ? ['PATCH', 'DELETE']
@@ -135,6 +153,11 @@ export function createServer(storePath) {
       // A failed build rolls back its transaction, leaving no Profile, so the next POST simply retries.
       const counts = buildStore(conn, profile);
       return send(res, 201, { profile: getProfile(conn), counts });
+    }
+    // Whether the chat can be used: never the key itself.
+    if (pathname === '/api/ai') return send(res, 200, { available: !!chat, model: MODEL, ...(chat ? chat.info() : {}) });
+    if (pathname.startsWith('/api/chat') && !chat) {
+      return send(res, 503, { error: 'The chat needs an Anthropic API key. Put ANTHROPIC_API_KEY=… in a file named .env in the project folder, then restart Synome.', code: 'no-key' });
     }
     if (!conn || !getProfile(conn)) return send(res, 409, { error: 'No profile yet.' });
     const part = pathname.match(/^\/api\/part\/([^/]+)$/);
@@ -221,7 +244,7 @@ export function createServer(storePath) {
       // Everything that can refuse the change is checked first: a refused change makes no backup.
       checkProfileChange(conn, profile, body.mode, body.confirm, { typed: true });
       if (isNoChange(conn, profile, body.mode)) return send(res, 200, { profile, unchanged: true });
-      if (consoleBusy || analyses) return send(res, 503, { error: 'A query is running; try again in a moment.' });
+      if (consoleBusy || analyses || chat?.info().busy) return send(res, 503, { error: 'A query is running; try again in a moment.' });
       // Then the backup; a change that still fails rolls back, and the backup is there either way.
       const backup = backupStore(db, conn, storePath);
       const result = changeProfile(conn, storePath, profile, body.mode);
@@ -230,17 +253,42 @@ export function createServer(storePath) {
     if (pathname === '/api/query') {
       if (!isJson(req)) return send(res, 415, { error: 'Send application/json.' });
       const body = await readJson(req, 20_000);
-      if (consoleBusy) return send(res, 503, { error: 'Another console query is still running.' });
-      consoleBusy = true;
       try {
-        consoleConn ??= db.connect();
-        return send(res, 200, await consoleQuery(consoleConn, body?.cypher));
+        return send(res, 200, await runConsole(body?.cypher));
       } catch (err) {
         if (err.status) return send(res, err.status, { error: err.message, code: err.code ?? null });
         throw err;
-      } finally {
-        consoleBusy = false;
       }
+    }
+    // ---------- hypotheses (saved by the chat; the user can delete them) ----------
+    if (pathname === '/api/hypotheses') return send(res, 200, { hypotheses: listHypotheses(conn) });
+    const hyp = pathname.match(/^\/api\/hypotheses\/([^/]+)$/);
+    if (hyp) {
+      let id;
+      try { id = decodeURIComponent(hyp[1]); } catch { return send(res, 400, { error: 'Bad id.' }); }
+      deleteHypothesis(conn, id);
+      return send(res, 200, { deleted: id });
+    }
+    // ---------- chat ----------
+    if (pathname === '/api/chat/ack') { await json(req); chat.acknowledge(); return send(res, 200, chat.info()); }
+    if (pathname === '/api/chat/stop') { await json(req); return send(res, 200, { stopped: chat.stop() }); }
+    if (pathname === '/api/chat/reset') { await json(req); await chat.reset(); return send(res, 200, chat.info()); }
+    if (pathname === '/api/chat') {
+      const body = await json(req, 20_000);
+      const text = typeof body?.message === 'string' ? body.message.trim() : '';
+      if (!text) return send(res, 400, { error: 'Type a message.' });
+      if (text.length > MAX_MESSAGE) return send(res, 400, { error: `A message can be at most ${MAX_MESSAGE} characters.` });
+      if (body.selection != null && (typeof body.selection !== 'string' || !NODE_ID.test(body.selection))) return send(res, 400, { error: 'Bad selection id.' });
+      if (body.asOf != null && !isRealDate(body.asOf)) return send(res, 400, { error: 'asOf must be YYYY-MM-DD.' });
+      if (body.outcome != null && body.outcome !== 'saved' && body.outcome !== 'cancelled') return send(res, 400, { error: 'Bad outcome.' });
+      if (!chat.info().acknowledged) return send(res, 403, { error: 'First confirm that you understand what is sent to Anthropic.', code: 'ack' });
+      if (chat.info().busy) return send(res, 409, { error: 'The chat is still answering. Stop it first.' });
+      // Newline-delimited JSON events, streamed as they come. A closed connection stops the answer.
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      res.on('close', () => { if (!res.writableFinished) chat.stop(); });
+      const emit = (ev) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(ev) + '\n'); };
+      await chat.send({ text, selection: body.selection ?? null, asOf: body.asOf ?? today(), outcome: body.outcome ?? null }, emit);
+      return res.end();
     }
   }
 
@@ -269,6 +317,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const url = `http://127.0.0.1:${port}`;
   // One plain line and a non-zero exit, no stack trace: the usual cause is a second start.
   const quit = (line) => { console.error(line); process.exit(1); };
+  // The API key for the chat: ANTHROPIC_API_KEY from the environment, or from .env in the project folder (Node's own
+  // loader; a variable already set in the environment wins). Only whether a key exists is ever printed.
+  try { process.loadEnvFile(path.join(here, '.env')); } catch (err) { if (err.code !== 'ENOENT') console.error(`Could not read .env (${err.code ?? err.name}); the chat stays off.`); }
   let server;
   try {
     server = createServer(storePath);
@@ -282,5 +333,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (err.code === 'EADDRINUSE') quit(`Port ${port} is in use: Synome is already running at ${url}, or another program uses that port.`);
     quit(`Cannot start Synome: ${err.message}`);
   });
-  server.listen(port, '127.0.0.1', () => console.log(`Synome running at ${url}`));
+  server.listen(port, '127.0.0.1', () => console.log(`Synome running at ${url} (chat: ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off, no ANTHROPIC_API_KEY'})`));
 }

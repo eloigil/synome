@@ -10,6 +10,8 @@ import { openStore, buildStore, readAtlas, search, coveredMeshes, getNode } from
 import { compileSeed, SEED, SEED_VERSION, pickRange, ageOn, rangeText, markerRanges, refreshKnowledge, ensureKnowledge, loadKnowledge } from '../knowledge.js';
 import { createServer } from '../server.js';
 import { saveRecords, createDocument } from '../records.js';
+// No key and no network in tests, whatever the environment holds (the chat is tested with a fake client).
+delete process.env.ANTHROPIC_API_KEY;
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'synome-knowledge-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));

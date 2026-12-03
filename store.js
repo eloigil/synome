@@ -77,7 +77,7 @@ const SEARCH_PROPS = ['name', 'aliases', 'class']; // class: a medication's drug
 export function ensureIndexes(conn) {
   conn.query('CREATE INDEX structure_fma IF NOT EXISTS FOR (s:Structure) ON (s.fma)');
   conn.query('CREATE INDEX mesh_id IF NOT EXISTS FOR (m:Mesh) ON (m.id)');
-  for (const l of [...KNOWLEDGE_LABELS, 'Range', 'Record', 'Document', 'Chart']) conn.query(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`);
+  for (const l of [...KNOWLEDGE_LABELS, 'Range', 'Record', 'Document', 'Chart', 'Hypothesis']) conn.query(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`);
   const ft = conn.query("SHOW INDEXES YIELD name, labelsOrTypes, properties WHERE name = 'node_name' RETURN labelsOrTypes, properties").rows[0];
   const same = (a, b) => JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...b].sort());
   if (ft && (!same(ft.labelsOrTypes, SEARCH_LABELS) || !same(ft.properties, SEARCH_PROPS))) conn.query('DROP INDEX node_name');
@@ -141,9 +141,9 @@ export const NODE_ID = /^[\w:.-]{1,100}$/;
 export const REL_TYPE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 
 // A node named by its Relate element id or by its stable id (knowledge 'marker:ferritin', record 'rec:…', 'doc:…',
-// 'chart:…'): its element id, or null.
+// 'chart:…', 'hyp:…'): its element id, or null.
 // The stable id's prefix names the label, so the lookup uses that label's id index (never a scan of every node).
-const ID_LABEL = { ...KNOWLEDGE_PREFIX, gene: 'Gene', range: 'Range', rec: 'Record', doc: 'Document', chart: 'Chart' };
+const ID_LABEL = { ...KNOWLEDGE_PREFIX, gene: 'Gene', range: 'Range', rec: 'Record', doc: 'Document', chart: 'Chart', hyp: 'Hypothesis' };
 export function resolveId(conn, id) {
   if (typeof id !== 'string' || !NODE_ID.test(id)) return null;
   const byEid = conn.query('MATCH (n) WHERE elementId(n) = $id RETURN elementId(n) AS e', { id }).rows[0]?.e;

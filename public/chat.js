@@ -1,0 +1,262 @@
+// Chat pane (right): asks Claude about the graph and the user's records, streamed. Sends the current selection and
+// as-of date with each message; can select nodes, pin charts, save hypotheses and open the confirmation table with rows
+// read from a typed sentence. Assistant and user text is only ever set with textContent (see chatformat.js).
+import { selection, select } from './selection.js';
+import { asOf } from './time.js';
+import { openConfirm } from './confirm.js';
+import { el, getJson, postJson, ask } from './util.js';
+import { lineReader, formatText } from './chatformat.js';
+import { markerChart, responsive, timeDomain } from './charts.js';
+import { dayNum } from './shared.js';
+
+const STARTERS = ['What do my latest results say?', 'What could explain my fatigue?', 'Chart my ferritin and haemoglobin', 'I started omeprazole 20 mg on 3 March'];
+const NOTICE = 'Your messages, and the parts of your graph and records the assistant reads to answer, are sent to Anthropic\'s API (Claude). Chats are not saved to your graph: New chat or restarting Synome clears them.';
+
+export function setupChat(pane, { showTab, openConsole }) {
+  let info = null, busy = false, keyless = false, pendingOutcome = null, open = window.innerWidth >= 1200; // collapsed by default on narrow windows
+  const button = (text, action, cls = 'chip') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
+
+  const toggle = button('', () => setOpen(!open), 'chip icon');
+  const fresh = button('New chat', () => newChat(), 'chip');
+  const head = el('div', null, 'chat-head');
+  head.append(toggle, el('h2', 'Chat'), fresh);
+  const notice = el('p', NOTICE, 'chat-notice small');
+  const log = el('div', null, 'chat-log');
+  log.setAttribute('role', 'log');
+  log.setAttribute('aria-live', 'polite');
+  log.setAttribute('aria-label', 'Conversation');
+  const context = el('p', null, 'chat-context small muted');
+  const input = el('textarea');
+  Object.assign(input, { rows: 3, maxLength: 4000, placeholder: 'Ask about your body and results, or type a fact ("my ferritin was 12 µg/L last Tuesday"). Enter sends, Shift+Enter for a new line.' });
+  input.setAttribute('aria-label', 'Message to the chat');
+  input.disabled = true; // until /api/ai has answered
+  const sendBtn = button('Send', () => submit(), '');
+  const stopBtn = button('Stop', () => postJson('/api/chat/stop', {}).catch(() => {}), 'secondary');
+  stopBtn.hidden = true;
+  const ackBox = el('div', null, 'chat-ack');
+  ackBox.hidden = true;
+  const foot = el('div', null, 'chat-foot');
+  const buttons = el('div', null, 'toolbar');
+  buttons.append(sendBtn, stopBtn);
+  foot.append(ackBox, context, input, buttons);
+  const body = el('div', null, 'chat-body');
+  body.append(notice, log, foot);
+  pane.append(head, body);
+
+  function setOpen(v) {
+    open = v; // remembered for this page session only
+    pane.classList.toggle('collapsed', !open);
+    body.hidden = !open;
+    fresh.hidden = !open || keyless;
+    toggle.textContent = open ? '⟩' : '⟨ Chat';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'Collapse the chat' : 'Open the chat');
+    if (open && !input.disabled) input.focus();
+  }
+  setOpen(open);
+
+  // ---------- context line ----------
+  let selectedName = null, nameRequest = 0;
+  const showContext = () => { context.textContent = `Sent with each message: as of ${asOf.date}; selected: ${selectedName ?? 'nothing'}.`; };
+  selection.addEventListener('change', async ({ detail }) => {
+    const mine = ++nameRequest;
+    selectedName = null;
+    showContext();
+    if (!detail.id) return;
+    try { const n = await getJson(`/api/node?id=${encodeURIComponent(detail.id)}`); if (mine === nameRequest) { selectedName = n.node.properties.name ?? null; showContext(); } } catch {}
+  });
+  asOf.addEventListener('change', showContext);
+  showContext();
+
+  // ---------- messages ----------
+  function starters() {
+    const box = el('div', null, 'chat-starters');
+    box.append(el('p', 'Try:', 'muted small'));
+    for (const s of STARTERS) box.append(button(s, () => { input.value = s; submit(); }));
+    box.append(el('p', 'Answers come from your graph and records. The biology in the graph is AI-drafted and unverified, and nothing here is medical advice.', 'muted small'));
+    return box;
+  }
+  const scroll = () => { log.scrollTop = log.scrollHeight; };
+
+  // Blocks from formatText as DOM: text nodes, <b>, and buttons for known node references.
+  function renderBlocks(box, blocks) {
+    const inlineDom = (parts) => parts.map((p) => {
+      if (p.ref) { const b = button(p.label, () => { select(p.ref, 'chat'); showTab('graph'); }, 'link ref'); b.title = 'Show in the body and graph'; return b; }
+      return p.bold != null ? el('b', p.bold) : document.createTextNode(p.text);
+    });
+    box.replaceChildren(...blocks.map((b) => {
+      if (b.p) { const e = el('p'); e.append(...inlineDom(b.p)); return e; }
+      if (b.h) { const e = el('h4'); e.append(...inlineDom(b.h)); return e; }
+      const list = el(b.ol ? 'ol' : 'ul');
+      for (const item of b.ol ?? b.ul) { const li = el('li'); li.append(...inlineDom(item)); list.append(li); }
+      return list;
+    }));
+  }
+
+  // An inline chart: the pinned chart's series from the dashboard, one panel per marker.
+  async function chartCard(box, chart) {
+    const card = el('div', null, 'chat-chart');
+    const note = el('p', 'Pinned to Dashboards. ', 'small muted');
+    note.append(button('Unpin', async (e) => {
+      e.target.disabled = true;
+      try { await getJson(`/api/charts/${encodeURIComponent(chart.id)}`, { method: 'DELETE' }); note.textContent = 'Unpinned: removed from Dashboards.'; }
+      catch (err) { note.append(el('span', ` ${err.message}`, 'err')); e.target.disabled = false; }
+    }));
+    card.append(el('b', chart.title), note);
+    box.append(card);
+    try {
+      const d = await getJson('/api/dashboard');
+      const c = d.charts.find((x) => x.id === chart.id);
+      if (!c) return;
+      const dates = c.series.flatMap((s) => [...s.points, ...s.texts].map((p) => p.date)).sort();
+      if (!dates.length && !c.spec.from) { card.append(el('p', 'No results for these markers yet: the chart fills in as you add them.', 'muted small')); return; }
+      const domain = timeDomain([c.spec.from ?? dates[0], c.spec.to ?? d.today]);
+      if (c.spec.from) domain[0] = dayNum(c.spec.from);
+      if (c.spec.to) domain[1] = dayNum(c.spec.to);
+      for (const s of c.series) {
+        card.append(el('div', `${s.name}${s.kind === 'line' ? ` (${s.unit})` : ''}`, 'small'));
+        const cb = el('div', null, 'chart-box');
+        card.append(cb);
+        responsive(cb, (w) => markerChart(cb, s, { width: w, domain, asOf: asOf.date, today: d.today, height: 150, onPick: () => select(s.eid, 'chat') }));
+      }
+    } catch (err) { card.append(el('p', `Could not draw the chart (${err.message}).`, 'err small')); }
+  }
+
+  async function turn(message, retryOf = null) {
+    if (busy) return;
+    busy = true;
+    input.disabled = true; sendBtn.hidden = true; stopBtn.hidden = false; fresh.disabled = true;
+    log.querySelector('.chat-starters')?.remove();
+    if (!retryOf) log.append(el('div', message, 'msg user'));
+    const msg = retryOf ?? el('div', null, 'msg assistant');
+    msg.replaceChildren();
+    const status = el('p', 'Sending…', 'muted small status-line');
+    const textBox = el('div', null, 'msg-text');
+    const trail = el('details', null, 'trail small');
+    const trailList = el('ul');
+    const summary = el('summary', 'What I looked at (0)');
+    trail.append(summary, trailList);
+    trail.hidden = true;
+    const extras = el('div');
+    msg.append(status, textBox, extras, trail);
+    log.append(msg);
+    scroll();
+    let text = '', refs = {}, frame = 0, proposal = null, ended = false;
+    const draw = () => { frame = 0; renderBlocks(textBox, formatText(text, refs)); scroll(); };
+    const failWith = (words, retry) => {
+      const p = el('p', words, 'err');
+      if (retry) p.append(' ', button('Retry', () => turn(message, msg)));
+      extras.append(p);
+    };
+    const usageLine = (u) => `Tokens: ${u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens} in (${u.cache_read_input_tokens} from cache), ${u.output_tokens} out, ${u.requests} request${u.requests === 1 ? '' : 's'}.`;
+    const showUsage = (u) => { if (!u?.requests) return; trailList.append(el('li', usageLine(u), 'muted')); if (trail.hidden) { trail.hidden = false; summary.textContent = 'Details'; } };
+    const handle = (e) => {
+      if (e.type === 'status') status.textContent = e.text;
+      else if (e.type === 'text') { status.textContent = ''; text += e.text; frame ||= requestAnimationFrame(draw); }
+      else if (e.type === 'tool') {
+        trail.hidden = false;
+        const li = el('li', e.summary, e.error ? 'err' : null);
+        if (e.cypher) li.append(' ', button('Show Cypher', () => openConsole(e.cypher), 'link'));
+        trailList.append(li);
+        summary.textContent = `What I looked at (${trailList.children.length})`;
+      } else if (e.type === 'chart') chartCard(extras, e.chart);
+      else if (e.type === 'hypothesis') {
+        const p = el('p', `Saved a hypothesis: "${e.hypothesis.title}" (Explore tab). AI-written, not a diagnosis. `, 'small muted');
+        p.append(button('Open Explore', () => showTab('explore'), 'link'));
+        extras.append(p);
+        selection.dispatchEvent(new CustomEvent('hypotheses'));
+      } else if (e.type === 'proposal') proposal = e.rows;
+      else if (e.type === 'focus') select(e.id, 'chat');
+      else if (e.type === 'notice') extras.append(el('p', e.message, 'warn small'));
+      else if (e.type === 'done') {
+        ended = true; refs = e.refs ?? {}; draw();
+        pendingOutcome = null; // reported to the model with this completed message (kept for a retry otherwise)
+        showUsage(e.usage);
+      } else if (e.type === 'stopped') { ended = true; extras.append(el('p', e.message, 'muted small')); showUsage(e.usage); }
+      else if (e.type === 'error') { ended = true; failWith(e.message, e.retry !== false); showUsage(e.usage); }
+    };
+    try {
+      const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, selection: selection.id, asOf: asOf.date, outcome: pendingOutcome }) });
+      if (!res.ok) {
+        const b = await res.json().catch(() => ({}));
+        ended = true;
+        if (b.code === 'ack') { msg.remove(); log.lastElementChild?.remove(); return askAck(message); }
+        failWith(b.error ?? `The chat could not answer (${res.status}).`, res.status !== 503);
+        return;
+      }
+      const reader = res.body.getReader(), decoder = new TextDecoder(), lines = lineReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        for (const e of lines.push(decoder.decode(value, { stream: true }))) handle(e);
+      }
+      for (const e of lines.end()) handle(e);
+      if (!ended) failWith('The answer ended unexpectedly.', true);
+    } catch {
+      failWith('Lost the connection to Synome. Is it still running?', true);
+    } finally {
+      status.remove();
+      if (frame) { cancelAnimationFrame(frame); draw(); }
+      busy = false;
+      input.disabled = false; sendBtn.hidden = false; stopBtn.hidden = true; fresh.disabled = false;
+      input.focus();
+      scroll();
+    }
+    if (proposal) {
+      const saved = await openConfirm({ rows: proposal, title: 'Check what the chat read from your message',
+        intro: 'The chat read these rows from what you typed. Check every value, unit and date. Nothing is saved until you press Save; only ticked rows are saved.' });
+      pendingOutcome = saved ? 'saved' : 'cancelled';
+      extras.append(el('p', saved ? `You saved ${saved.length} record${saved.length === 1 ? '' : 's'}.` : 'Not saved: you closed the table.', 'muted small'));
+    }
+  }
+
+  // The first message of a session: say plainly what is sent, and send only after an explicit click.
+  function askAck(message) {
+    ackBox.replaceChildren(el('p', 'Before your first message: it will be sent to Anthropic\'s API, together with the parts of your graph and records that the assistant reads to answer (for example your results, medicines and notes). Nothing else leaves this computer.'),
+      button('I understand, send it', async () => {
+        try { await postJson('/api/chat/ack', {}); info.acknowledged = true; ackBox.hidden = true; turn(message); }
+        catch (err) { ackBox.append(el('p', err.message, 'err')); }
+      }, ''), ' ', button('Cancel', () => { ackBox.hidden = true; input.value = message; input.focus(); }, 'secondary'));
+    ackBox.hidden = false;
+    ackBox.querySelector('button').focus();
+  }
+
+  function submit() {
+    const message = input.value.trim();
+    if (!message || busy || !info) return;
+    input.value = '';
+    if (!info.acknowledged) return askAck(message); // the server checks too: it answers 403 until acknowledged
+    turn(message);
+  }
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
+
+  async function newChat() {
+    if (log.querySelector('.msg') && !(await ask('Start a new chat?', ['The current conversation is cleared. Pinned charts, saved hypotheses and records stay.'], 'New chat'))) return;
+    try { await postJson('/api/chat/reset', {}); } catch {}
+    log.replaceChildren(starters());
+    input.focus();
+  }
+
+  // ---------- no key ----------
+  function noKey() {
+    const box = el('div', null, 'chat-nokey');
+    box.append(el('h3', 'The chat needs an API key'),
+      el('p', 'The chat answers questions about your body and your results from your own graph, charts them, saves hypotheses, and turns sentences like "I started omeprazole 20 mg on 3 March" into rows for you to confirm.'),
+      el('p', 'To turn it on:'));
+    const ol = el('ol');
+    for (const s of ['Create a file named .env in the Synome project folder (next to package.json; .env.example shows the format).', 'Put one line in it: ANTHROPIC_API_KEY=your-key (a key from console.anthropic.com).', 'Restart Synome (stop it, then npm start).']) ol.append(el('li', s));
+    box.append(ol, el('p', 'Everything else works without a key: the 3D body, the graph, your records, Explore, Dashboards and the query console.', 'muted'));
+    body.replaceChildren(notice, box);
+    keyless = true;
+    fresh.hidden = true;
+  }
+
+  (async () => {
+    try { info = await getJson('/api/ai'); } catch { info = { available: false }; }
+    if (!info.available) return noKey();
+    input.disabled = false;
+    if (info.messages) log.append(el('p', 'An earlier conversation is still in the chat\'s memory on the server (not shown here). Press New chat to clear it.', 'muted small'));
+    log.append(starters());
+  })();
+}

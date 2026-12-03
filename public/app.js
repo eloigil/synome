@@ -6,6 +6,7 @@ import { setupConsole } from './console.js';
 import { setupRecords } from './records.js';
 import { setupExplore } from './explore.js';
 import { setupDashboards } from './dashboards.js';
+import { setupChat } from './chat.js';
 import { asOf, setAsOf, recordsChanged, today } from './time.js';
 import { el, getJson as api, postJson, flash } from './util.js';
 
@@ -164,11 +165,11 @@ function setupProfileChange(me) {
     try {
       const p = await postJson('/api/profile/change', { ...input(), dryRun: true });
       const list = (title, items) => { const box = el('div'); box.append(el('b', title)); const ul = el('ul'); for (const i of items.slice(0, 12)) ul.append(el('li', i)); if (items.length > 12) ul.append(el('li', `and ${items.length - 12} more`)); box.append(ul); return box; };
-      const parts = [el('p', `From ${p.from.sex}, born ${p.from.birthDate} to ${p.to.sex}, born ${p.to.birthDate}. You have ${p.records} record(s), ${p.documents} document(s) and ${p.charts} pinned chart(s).`)];
+      const parts = [el('p', `From ${p.from.sex}, born ${p.from.birthDate} to ${p.to.sex}, born ${p.to.birthDate}. You have ${p.records} record(s), ${p.documents} document(s), ${p.charts} pinned chart(s) and ${p.hypotheses} saved hypothes${p.hypotheses === 1 ? 'is' : 'es'}.`)];
       const keep = form.mode.value === 'keep';
       if (keep && p.otherSex.length) parts.push(list('These records point at things the new body does not have. They are kept and flagged:', p.otherSex));
       if (keep && p.beforeBirth.length) parts.push(list('These are dated before the new birth date. Correct them first, or reset:', p.beforeBirth));
-      parts.push(el('p', keep ? 'Results judged against the graph\'s range are re-checked for the new sex and age. Pinned charts are kept.' : 'Reset deletes every record, document and pinned chart. Their files are deleted from disk too, except those that one of the last 3 store backups still uses.', keep ? 'muted' : 'err'));
+      parts.push(el('p', keep ? 'Results judged against the graph\'s range are re-checked for the new sex and age. Pinned charts and saved hypotheses are kept.' : 'Reset deletes every record, document, pinned chart and saved hypothesis. Their files are deleted from disk too, except those that one of the last 3 store backups still uses.', keep ? 'muted' : 'err'));
       plan.replaceChildren(...parts);
       apply.disabled = keep && p.beforeBirth.length > 0;
     } catch (err) { error.textContent = err.message; }
@@ -203,12 +204,20 @@ try {
   $('who').textContent = `${me.sex}, born ${me.birthDate}`;
   $('note').hidden = me.sex !== 'female';
   showGraph($('graph'), $('legend'), $('details'));
+  // The systems list folds into a "Systems" toggle when the 3D pane is narrow (it would cover the body).
+  const systems = $('systems'), fold = el('button', 'Systems', 'chip');
+  fold.type = 'button';
+  fold.setAttribute('aria-expanded', 'false');
+  fold.addEventListener('click', () => { const o = systems.classList.toggle('open'); fold.setAttribute('aria-expanded', String(o)); });
+  systems.prepend(fold);
+  new ResizeObserver(() => systems.classList.toggle('narrow', $('view').clientWidth < 380)).observe($('view'));
   const showTab = setupTabs();
   setupRecords($('records-pane'), { showTab, docDialog: $('doc-dialog') });
   setupTime(me.birthDate);
   setupProfileChange(me);
   const openConsole = setupConsole($('console'));
   setupExplore($('explore-pane'), { showTab, openConsole });
+  setupChat($('chat-pane'), { showTab, openConsole });
   $('edit-profile').hidden = false;
   const showView = setupViews();
   const first = recordsChanged(); // first state of the person (today)

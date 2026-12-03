@@ -12,6 +12,8 @@ import { previewRecords, saveRecords, listRecords, deleteRecord, stateAt, create
   profileChangePlan, backupStore, backups, filesDir, sniff, normUnit, today } from '../records.js';
 import { parseNumber, statusText, valueWithUnit } from '../public/shared.js';
 import { createServer } from '../server.js';
+// No key and no network in tests, whatever the environment holds (the chat is tested with a fake client).
+delete process.env.ANTHROPIC_API_KEY;
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'synome-records-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));

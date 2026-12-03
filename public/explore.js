@@ -5,7 +5,7 @@
 import { selection, select, showPath } from './selection.js';
 import { asOf } from './time.js';
 import { drawChain } from './graph.js';
-import { el, getJson } from './util.js';
+import { el, getJson, ask } from './util.js';
 import { STATUS_WORDS, stateWord, loopNote } from './shared.js';
 
 const OUTCOME = {
@@ -28,12 +28,34 @@ export function setupExplore(pane, { showTab, openConsole }) {
   const chain = el('div', null, 'chain');
   const steps = el('div', null, 'chain-steps');
   const list = el('div', null, 'explore-list');
-  pane.append(head, chain, steps, list);
+  const hyps = el('section', null, 'hyps');
+  pane.append(head, chain, steps, list, hyps);
   const button = (text, action, cls = 'chip') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
   const chip = ([text, cls]) => el('span', text, `outcome ${cls}`);
   const clearPath = () => { picked = null; chain.replaceChildren(); steps.replaceChildren(); };
 
   head.replaceChildren(el('p', 'Select something in the graph or the body, then choose "What if…" or "Trace back" in its details. Rows in My records offer them too.', 'muted'));
+  // Hypotheses saved by the chat: AI-written, linked to the nodes they are about; the user can delete them.
+  async function loadHypotheses() {
+    try {
+      const { hypotheses } = await getJson('/api/hypotheses');
+      if (!hypotheses.length) return hyps.replaceChildren();
+      hyps.replaceChildren(el('h3', `Saved hypotheses (${hypotheses.length})`), el('p', 'Saved by the chat. AI-written, not a diagnosis: ideas to discuss with a doctor.', 'muted small'),
+        ...hypotheses.map((h) => {
+          const box = el('article', null, 'hyp');
+          const about = el('p', 'About: ', 'small');
+          h.about.forEach((n, i) => about.append(i ? ', ' : '', button(n.name ?? n.key ?? n.id, () => { select(n.id, 'explore'); showTab('graph'); }, 'link')));
+          const del = button('Delete', async () => {
+            if (!(await ask('Delete this hypothesis?', [h.title]))) return;
+            try { await getJson(`/api/hypotheses/${encodeURIComponent(h.id)}`, { method: 'DELETE' }); loadHypotheses(); } catch (err) { box.append(el('p', err.message, 'err')); }
+          });
+          box.append(el('h4', h.title), el('p', h.text), about, el('p', `Saved by the chat on ${h.createdAt.slice(0, 10)} (as of ${h.asOf}) · AI-written, not a diagnosis`, 'muted small'), del);
+          return box;
+        }));
+    } catch (err) { hyps.replaceChildren(el('p', err.message, 'err small')); }
+  }
+  loadHypotheses();
+  selection.addEventListener('hypotheses', loadHypotheses);
   selection.addEventListener('explore', ({ detail }) => { current = { hops: 3, ...detail }; showTab('explore'); load(); });
   asOf.addEventListener('change', () => { if (current) load(); });
 

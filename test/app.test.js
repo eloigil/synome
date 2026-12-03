@@ -10,6 +10,8 @@ import { openStore, buildStore, getPart, validateProfile, hierarchy, readAtlas, 
 import { EXAMPLES } from '../public/console.js';
 import { createServer, safePath } from '../server.js';
 import { saveRecords } from '../records.js';
+// No key and no network in tests, whatever the environment holds (the chat is tested with a fake client).
+delete process.env.ANTHROPIC_API_KEY;
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'synome-test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));

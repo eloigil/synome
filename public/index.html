@@ -25,12 +25,39 @@
   header h1 { margin: 0; font-size: 18px; }
   #who { color: var(--muted); }
   #note { color: var(--accent); }
-  /* Body and graph side by side; a chat pane can be added as a third column later. */
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
+  /* Three linked panes: body, graph/records/explore, chat (collapsible). */
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; min-height: 0; }
+  #chat-pane { width: 360px; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+  #chat-pane.collapsed { width: auto; }
+  #chat-pane.collapsed .chat-head { flex-direction: column; } #chat-pane.collapsed .chat-head h2 { display: none; }
+  .chat-head { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .chat-head h2 { margin: 0; font-size: 15px; flex: 1; }
+  .chat-body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
+  .chat-body[hidden] { display: none; }
+  .chat-notice { margin: 0; padding: 6px 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .chat-log { overflow: auto; padding: 8px 12px; min-height: 0; }
+  .chat-starters { display: grid; gap: 6px; justify-items: start; }
+  .chat-starters .chip { text-align: left; }
+  .msg { margin: 8px 0; } .msg p { margin: 4px 0; } .msg ol, .msg ul { margin: 4px 0; padding-left: 20px; } .msg h4 { margin: 8px 0 2px; }
+  .msg.user { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-left: 24px; }
+  .msg .ref { color: var(--user); text-decoration-color: var(--user); }
+  .trail summary { cursor: pointer; color: var(--muted); } .trail ul { margin: 2px 0; padding-left: 18px; }
+  .chat-chart { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+  .chat-foot { display: grid; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }
+  .chat-foot textarea { font: inherit; resize: vertical; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .chat-context { margin: 0; }
+  .chat-ack { background: var(--bg); border: 1px solid var(--accent); border-radius: 6px; padding: 8px 10px; }
+  .chat-ack[hidden] { display: none; } .chat-ack p { margin: 0 0 6px; }
+  .chat-nokey { padding: 8px 12px; overflow: auto; } .chat-nokey h3 { margin: 4px 0; font-size: 15px; } .chat-nokey ol { padding-left: 20px; }
+  .hyps { padding: 4px 16px 16px; border-top: 1px solid var(--line); }
+  .hyps h3 { margin: 10px 0 4px; font-size: 14px; }
+  .hyp { padding: 6px 0; border-bottom: 1px solid var(--line); } .hyp h4 { margin: 0; font-size: 14px; } .hyp p { margin: 2px 0; }
   #view { position: relative; min-height: 0; overflow: hidden; }
   #view canvas { display: block; }
   #systems { position: absolute; top: 10px; left: 10px; display: grid; gap: 2px; padding: 8px 10px; background: rgb(27 31 37 / .85); border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
   #systems label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #systems > button { display: none; } #systems.narrow > button { display: block; }
+  #systems.narrow:not(.open) { padding: 4px; } #systems.narrow:not(.open) label { display: none; }
   .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
   #status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
   #graph-pane { display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 42%); min-height: 0; }
@@ -285,8 +312,8 @@
   dialog.builder .chosen { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
   dialog.builder .hits { list-style: none; margin: 2px 0 0; padding: 0; max-height: 180px; overflow: auto; }
   dialog.builder .hits li { padding: 2px 0; }
-  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); } }
-  @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } #right { border-left: 0; border-top: 1px solid var(--line); } #console[open] { grid-template-columns: 1fr; } #console .schema { display: none; } }
+  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr) auto; } #chat-pane { width: 320px; } }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr auto; } #chat-pane { width: auto; max-height: 60vh; border-left: 0; border-top: 1px solid var(--line); } #right { border-left: 0; border-top: 1px solid var(--line); } #console[open] { grid-template-columns: 1fr; } #console .schema { display: none; } }
 </style>
 </head>
 <body>
@@ -329,6 +356,7 @@
     <section id="records-pane" role="tabpanel" aria-labelledby="tab-records" hidden></section>
     <section id="explore-pane" role="tabpanel" aria-labelledby="tab-explore" hidden></section>
   </div>
+  <aside id="chat-pane" aria-label="Chat"></aside>
 </main>
 <section id="dashboards" role="tabpanel" aria-labelledby="view-dash" hidden></section>
 <footer>
@@ -379,9 +407,9 @@
     <label>Birth date<br><input type="date" name="birthDate" required min="1900-01-01"></label>
     <fieldset><legend>Your records</legend>
       <label><input type="radio" name="mode" value="keep" checked> Keep them</label>
-      <label><input type="radio" name="mode" value="reset"> Reset (delete them and your pinned charts)</label>
+      <label><input type="radio" name="mode" value="reset"> Reset (delete them, your pinned charts and saved hypotheses)</label>
     </fieldset>
-    <label class="reset-confirm" hidden>To delete all your records, documents and pinned charts, type <b>delete my records</b>. Their files are deleted from disk too, except those a kept store backup still uses<br><input type="text" name="confirm" autocomplete="off"></label>
+    <label class="reset-confirm" hidden>To delete all your records, documents, pinned charts and saved hypotheses, type <b>delete my records</b>. Their files are deleted from disk too, except those a kept store backup still uses<br><input type="text" name="confirm" autocomplete="off"></label>
     <div id="plan" aria-live="polite"></div>
     <p class="err" role="alert"></p>
     <div class="dialog-buttons"><button type="button" class="cancel secondary">Cancel</button><button type="button" class="check secondary">Check</button><button type="submit" disabled>Apply</button></div>
