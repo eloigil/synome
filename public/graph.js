@@ -4,7 +4,7 @@
 import { selection, select, explore } from './selection.js';
 import { asOf, today } from './time.js';
 import { el, getJson } from './util.js';
-import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES } from './shared.js';
+import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES, AI_OBS_LABEL } from './shared.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const PER_GROUP = 8; // drawn per group; the rest sit behind a "+k more" node
@@ -213,6 +213,7 @@ export function showGraph(svgBox, legend, details) {
       const b = el('button', nameOf(n), 'link');
       b.addEventListener('click', () => select(n.id, 'graph'));
       li.append(b, ' ', el('span', n.labels.join(', '), 'muted'));
+      if (n.labels.includes('Observation')) li.append(' ', el('span', AI_OBS_LABEL, 'ai-badge'));
       if (n.how) li.append(el('div', n.how, 'how'));
       if (n.loop) li.append(el('div', `Part of a feedback loop (${n.loop}): a high value can be the body compensating.`, 'how loop'));
       ul.append(li);
@@ -273,6 +274,7 @@ export function showGraph(svgBox, legend, details) {
     const title = el('h2', nameOf(node));
     if (seed) title.append(' ', el('span', 'AI-drafted, unverified', 'badge'));
     if (mine) title.append(' ', el('span', 'Your data', 'badge user'));
+    if (node.labels.includes('Observation')) title.append(' ', el('span', AI_OBS_LABEL, 'ai-badge'));
     const parts = [title];
     if (p.description) parts.push(el('p', p.description, 'description'));
     const actions = exploreActions(node, groups, latest);

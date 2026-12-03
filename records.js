@@ -68,9 +68,14 @@ function num(v, label, errors) {
   return p.value ?? null;
 }
 
-// Units compared loosely: case, spaces, micro sign spellings (µ, μ, u, mc) and "x10^9" vs "×10^9".
-export const normUnit = (u) => String(u).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/μ/g, 'µ')
-  .replace(/(^|\/)(u|mc)(?=g|mol|l|iu|kat)/g, '$1µ').replace(/^x10/, '×10');
+// Units compared loosely: case, spaces, micro sign spellings (µ, μ, u, mc), "x10^9" vs "×10^9", "UI" for "IU", and
+// spellings that are the same quantity exactly: pg/mL = ng/L, ng/mL = µg/L, ×10^3/µL = ×10^9/L, /mm³ = cells/µL = /µL.
+const SUP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
+const SAME = { 'pg/ml': 'ng/l', 'ng/ml': 'µg/l', '×10^3/µl': '×10^9/l', '/mm^3': '/µl', '/mm3': '/µl' };
+// spellUnit: the same spelling, loosely; normUnit: the same quantity.
+const spellUnit = (u) => String(u).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (d) => '^' + [...d].map((c) => SUP[c]).join('')).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/μ/g, 'µ')
+    .replace(/(^|\/)(u|mc)(?=g|mol|l|iu|kat)/g, '$1µ').replace(/^(x|\*)?10\^/, '×10^').replace(/^x10/, '×10').replace(/(^|m|µ|k)ui(?=\/)/, '$1iu').replace(/^(k|thou)\/µl$/, '×10^3/µl');
+export const normUnit = (u) => { const n = spellUnit(u).replace(/^cells?(?=\/)/, ''); return Object.hasOwn(SAME, n) ? SAME[n] : n; };
 const sig = (n) => Number(n.toPrecision(6));
 
 // ---------- matching a typed name to a graph node ----------
@@ -185,7 +190,7 @@ export function normalize(conn, profile, row, { documentId = null } = {}) {
       warnings.push(unit ? `Unit "${unit}" is not one this app knows for ${target.name} (${target.unit}${target.altUnit ? ` or ${target.altUnit}` : ''}): kept as entered, no status from the graph's range.`
         : `No unit given: no status from the graph's range. ${target.name} is usually in ${target.unit}.`);
     }
-    if (factor !== null && normUnit(unit) !== normUnit(target.unit)) {
+    if (factor !== null && spellUnit(unit) !== spellUnit(target.unit)) { // shown as entered too ("8 ng/mL = 8 µg/L")
       out.originalValue = value; out.originalUnit = bun ? target.altUnit : unit;
       out.value = value == null ? null : sig(value / factor); out.unit = target.unit;
       if (low != null || high != null) { out.originalRangeLow = low; out.originalRangeHigh = high; }
@@ -218,7 +223,8 @@ export function normalize(conn, profile, row, { documentId = null } = {}) {
   const when = out.date ?? out.start;
   if (target && when && !errors.length) {
     out.duplicate = conn.query(`MATCH (r:${KINDS[kind].label})-[:OF]->(t) WHERE elementId(t) = $t AND coalesce(r.date, r.start) = date($d) AND r.id <> $self
-      RETURN count(r) AS n`, { t: target.id, d: when, self: out.id ?? '' }).rows[0].n > 0;
+      AND ($text IS NULL OR r.text = $text) AND ($dose IS NULL OR toLower(coalesce(r.dose, '')) = $dose) RETURN count(r) AS n`,
+    { t: target.id, d: when, self: out.id ?? '', text: kind === 'finding' ? out.text : null, dose: kind === 'taking' ? (out.dose ?? '').toLowerCase() : null }).rows[0].n > 0;
   }
   out.title = recordName(out);
   return { ...out, errors, warnings };
@@ -240,10 +246,13 @@ export function recordName(r) {
 // The same item on the same date twice in one table: the later row is flagged (not blocking, starts unticked).
 // The same item on the same date in two ticked rows of one table: both are flagged (batchDuplicate) and the user
 // chooses; unlike a duplicate of a stored record (duplicate), neither starts unticked.
+// What else must match for two rows to be the same: a finding's words, a medicine's dose.
+const sameIf = (r) => (r.kind === 'finding' ? `|${r.text ?? ''}` : r.kind === 'taking' ? `|${(r.dose ?? '').toLowerCase()}` : '');
 function batchDuplicates(rows) {
   const groups = new Map();
   for (const r of rows) {
-    const key = r.include !== false && r.target && (r.date ?? r.start) && `${r.kind}|${r.target.id}|${r.date ?? r.start}`; // unticked rows do not count
+    // Two findings on one body part on one date are the same only with the same words.
+    const key = r.include !== false && r.target && (r.date ?? r.start) && `${r.kind}|${r.target.id}|${r.date ?? r.start}${sameIf(r)}`; // unticked rows do not count
     if (key) groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   for (const g of groups.values()) if (g.length > 1) for (const r of g) { r.batchDuplicate = true; r.warnings.push('Same item and date as another row in this table.'); }
@@ -328,9 +337,10 @@ function listDocuments(conn, where = 'true', params = {}) {
     OPTIONAL MATCH (d)-[:SHOWS]->(s:Structure) WITH d, collect(s {id: elementId(s), .name}) AS shows
     OPTIONAL MATCH (d)-[:DESCRIBES]->(i:Document) WITH d, shows, collect(i.id) AS describes
     OPTIONAL MATCH (rep:Document)-[:DESCRIBES]->(d) WITH d, shows, describes, collect(rep.id) AS describedBy
+    OPTIONAL MATCH (o:Observation)-[:OF_IMAGE]->(d) WITH d, shows, describes, describedBy, collect(o {.id, eid: elementId(o), .text, .model, createdAt: toString(o.createdAt)}) AS observations
     OPTIONAL MATCH (rec:Record)-[:FROM]->(d)
-    RETURN d {.*, eid: elementId(d)} AS d, shows, describes, describedBy, collect(rec.name) AS records ORDER BY d.date DESC`, params).rows
-    .map(({ d, shows, describes, describedBy, records }) => ({ ...plain(d), shows, describes: describes[0] ?? null, describedBy: describedBy[0] ?? null, records }));
+    RETURN d {.*, eid: elementId(d)} AS d, shows, describes, describedBy, observations, collect(rec.name) AS records ORDER BY d.date DESC`, params).rows
+    .map(({ d, shows, describes, describedBy, observations, records }) => ({ ...plain(d), shows, describes: describes[0] ?? null, describedBy: describedBy[0] ?? null, observations, records }));
 }
 
 export function deleteRecord(conn, id) {
@@ -484,7 +494,8 @@ export function deleteDocument(conn, storePath, id) {
   if (typeof id !== 'string' || !NODE_ID.test(id)) fail('Bad document id.');
   const doc = conn.query('MATCH (d:Document {id: $id}) RETURN d.path AS path', { id }).rows[0];
   if (!doc) fail('Unknown document.', 404);
-  conn.query('MATCH (d:Document {id: $id}) DETACH DELETE d', { id });
+  // AI observations of this image describe nothing once it is gone: they go with it.
+  conn.query('MATCH (d:Document {id: $id}) OPTIONAL MATCH (o:Observation)-[:OF_IMAGE]->(d) DETACH DELETE o, d', { id });
   return { fileRemoved: doc.path ? removeUnreferenced(conn, storePath, doc.path) : false };
 }
 
@@ -494,6 +505,96 @@ export function documentFile(conn, storePath, id) {
   const d = conn.query('MATCH (d:Document {id: $id}) RETURN d.path AS path, d.mime AS mime, d.originalName AS name', { id }).rows[0];
   if (!d?.path || !FILE_NAME.test(d.path) || !own(EXT, d.mime)) fail('This document has no file.', 404);
   return { file: path.join(filesDir(storePath), d.path), mime: d.mime, name: d.name || d.path };
+}
+
+// ---------- sending a document to the AI (feature 9) ----------
+
+// What may be sent to Claude, checked before any request (no resizing here: an over-limit file is refused, with
+// manual entry as the way on). Images: the API takes up to 10 MB base64 and 8000 x 8000 px; 5 MB keeps every
+// platform's limit. PDFs: the API takes 600 pages and 32 MB per request; 100 pages / 20 MB keep one read affordable.
+export const AI_LIMITS = { image: 5 * 1024 * 1024, imageText: '5 MB', pixels: 8000, pdf: 20 * 1024 * 1024, pdfText: '20 MB', pages: 100, text: 100_000 };
+const tooBig = (what) => fail(`${what} That is over what Synome sends to the AI, so it was not sent. Type the values by hand instead ("Add rows from it").`, 413);
+
+// Width and height from the file header (PNG IHDR, JPEG SOFn, WebP VP8/VP8L/VP8X), or null.
+export function imageSize(buf, mime) {
+  try {
+    if (mime === 'image/png') return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    if (mime === 'image/webp') {
+      const kind = buf.toString('latin1', 12, 16);
+      if (kind === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+      if (kind === 'VP8L') { const b = buf.readUInt32LE(21); return { width: 1 + (b & 0x3fff), height: 1 + ((b >> 14) & 0x3fff) }; }
+      if (kind === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+      return null;
+    }
+    if (mime === 'image/jpeg') {
+      for (let i = 2; i + 9 < buf.length;) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const m = buf[i + 1];
+        if (m === 0xff) { i++; continue; }
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5) };
+        if (m === 0xd8 || (m >= 0xd0 && m <= 0xd7) || m === 0x01) { i += 2; continue; }
+        i += 2 + buf.readUInt16BE(i + 2);
+      }
+    }
+  } catch {}
+  return null;
+}
+
+// Page objects in a PDF ("/Type /Page", not "/Pages"). ponytail: a byte scan, not a PDF parser; pages kept inside
+// compressed object streams are not seen (null), and then the API's own limit applies (its refusal is mapped to the
+// same plain message by the reader).
+export function pdfPages(buf) {
+  // Stream data (fonts, images, content) is skipped: its bytes can look like anything.
+  const outside = buf.toString('latin1').replace(/\bstream\r?\n[\s\S]*?\bendstream\b/g, ' ');
+  const n = (outside.match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length;
+  return n || null;
+}
+
+// A Document and its stored content as Claude API content blocks (PDF document, image, or plain-text document
+// blocks: the content is always data, never instructions). Throws a plain 4xx when there is nothing to send or it
+// is over a limit. `imagesOnly`: the chat's image tool (only image documents of this store, by id).
+export function aiContent(conn, storePath, id, { imagesOnly = false } = {}) {
+  if (typeof id !== 'string' || !NODE_ID.test(id)) fail('Bad document id.');
+  const d = conn.query(`MATCH (d:Document {id: $id}) OPTIONAL MATCH (d)-[:SHOWS]->(s:Structure)
+    RETURN d {.id, .kind, .name, .path, .mime, .text, .originalName, date: toString(d.date), chatConsent: d.aiChatConsentAt IS NOT NULL} AS d,
+      collect(s {id: elementId(s), .name}) AS shows`, { id }).rows[0];
+  if (!d) fail('Unknown document.', 404);
+  const doc = { ...d.d, shows: d.shows };
+  const blocks = [];
+  const file = doc.path && FILE_NAME.test(doc.path) && own(EXT, doc.mime) ? path.join(filesDir(storePath), doc.path) : null;
+  if (imagesOnly && !(file && doc.mime.startsWith('image/'))) fail('This document is not a stored image: only image documents can be looked at.', 415);
+  if (file) {
+    let buf;
+    try { buf = fs.readFileSync(file); } catch { fail('The file is missing from the files folder.', 404); }
+    if (doc.mime.startsWith('image/')) {
+      if (buf.length > AI_LIMITS.image) tooBig(`The image is larger than ${AI_LIMITS.imageText}.`);
+      const size = imageSize(buf, doc.mime);
+      if (!size) fail('Could not read the size of this image. Type the values by hand instead.', 415);
+      if (size.width > AI_LIMITS.pixels || size.height > AI_LIMITS.pixels) tooBig(`The image is ${size.width} x ${size.height} pixels (at most ${AI_LIMITS.pixels} on each side).`);
+      blocks.push({ type: 'image', source: { type: 'base64', media_type: doc.mime, data: buf.toString('base64') } });
+    } else if (doc.mime === 'application/pdf') {
+      if (buf.length > AI_LIMITS.pdf) tooBig(`The PDF is larger than ${AI_LIMITS.pdfText}.`);
+      const pages = pdfPages(buf);
+      if (pages > AI_LIMITS.pages) tooBig(`The PDF has ${pages} pages (at most ${AI_LIMITS.pages}).`);
+      blocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } });
+    } else {
+      const text = buf.toString('utf8');
+      if (text.length > AI_LIMITS.text) tooBig(`The text is longer than ${AI_LIMITS.text.toLocaleString('en')} characters.`);
+      blocks.push({ type: 'document', source: { type: 'text', media_type: 'text/plain', data: text }, title: 'The document (text file)' });
+    }
+  }
+  if (!imagesOnly && doc.text) blocks.push({ type: 'document', source: { type: 'text', media_type: 'text/plain', data: doc.text }, title: 'Text pasted with the document' });
+  if (!blocks.length) fail('This document has no file or text to read.');
+  return { doc, blocks };
+}
+
+// Consent is per document and per purpose: reading it for values (aiReadConsentAt, set by each reading request that
+// carries consent) and showing it to the chat (aiChatConsentAt, set only here, from the chat's "Send this image").
+export function giveConsent(conn, id, consent) {
+  if (consent !== true) fail('Sending a document to the AI needs your explicit consent for that document.', 403);
+  if (typeof id !== 'string' || !NODE_ID.test(id)) fail('Bad document id.');
+  const n = conn.query('MATCH (d:Document {id: $id}) SET d.aiChatConsentAt = coalesce(d.aiChatConsentAt, datetime()) RETURN count(d) AS n', { id }).rows[0].n;
+  if (!n) fail('Unknown document.', 404);
 }
 
 // ---------- profile change ----------
@@ -513,7 +614,7 @@ export function profileChangePlan(conn, profile) {
   const before = (label) => conn.query(`MATCH (r:${label}) WHERE coalesce(r.date, r.start) < date($b) RETURN r.name AS name`, { b: profile.birthDate }).rows.map((r) => r.name);
   const beforeBirthRecords = before('Record'), beforeBirthDocuments = before('Document');
   const count = (l) => conn.query(`MATCH (n:${l}) RETURN count(n) AS n`).rows[0].n;
-  return { from: old, to: profile, records: count('Record'), documents: count('Document'), charts: count('Chart'), hypotheses: count('Hypothesis'), otherSex: [...linked, ...missing],
+  return { from: old, to: profile, records: count('Record'), documents: count('Document'), charts: count('Chart'), hypotheses: count('Hypothesis'), observations: count('Observation'), otherSex: [...linked, ...missing],
     beforeBirth: [...beforeBirthRecords, ...beforeBirthDocuments], beforeBirthRecords, beforeBirthDocuments };
 }
 
@@ -615,7 +716,7 @@ export function changeProfile(conn, storePath, profile, mode, atlas = null) {
   try {
     if (mode === 'reset') {
       files = conn.query('MATCH (d:Document) WHERE d.path IS NOT NULL RETURN DISTINCT d.path AS p').rows.map((r) => r.p);
-      conn.query('MATCH (n) WHERE n:Record OR n:Document OR n:Chart OR n:Hypothesis DETACH DELETE n'); // reset: pinned charts and saved hypotheses go too
+      conn.query('MATCH (n) WHERE n:Record OR n:Document OR n:Chart OR n:Hypothesis OR n:Observation DETACH DELETE n'); // reset: pinned charts, saved hypotheses and AI observations go too
     }
     if (sexChanged) {
       const links = conn.query(`MATCH (x)-[r]-(s:Structure) WHERE NOT x:Structure AND NOT x:Mesh AND coalesce(x.source, '') <> 'seed'

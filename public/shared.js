@@ -1,4 +1,6 @@
 // Constants shared by the server (records.js imports this file) and the page, so both sides agree.
+// The one label on everything the AI says about an image (chat, graph, records, Explore).
+export const AI_OBS_LABEL = 'AI observation, not a diagnosis';
 export const SEVERITIES = ['mild', 'moderate', 'severe'];
 export const DOC_KINDS = { 'lab-report': 'Lab report', 'medication-list': 'Medication list', note: "Doctor's note", 'xray-image': 'X-ray image', 'xray-report': 'X-ray report', other: 'Other document' };
 export const MAX_FILE = 25 * 1024 * 1024;

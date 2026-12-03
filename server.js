@@ -7,10 +7,11 @@ import { openStore, validateProfile, getProfile, buildStore, getPart, ensureInde
 import { dashboard, createChart, updateChart, deleteChart } from './dashboard.js';
 import { ensureKnowledge, markerRanges, KNOWLEDGE_LABELS } from './knowledge.js';
 import { recomputeStatuses, previewRecords, saveRecords, listRecords, deleteRecord, stateAt, latestResult, createDocument, deleteDocument, documentFile,
-  profileChangePlan, checkProfileChange, isNoChange, changeProfile, backupStore, isRealDate, today, MAX_FILE } from './records.js';
+  profileChangePlan, checkProfileChange, isNoChange, changeProfile, backupStore, isRealDate, today, MAX_FILE, giveConsent } from './records.js';
 import { own } from './public/shared.js';
 import { whatIf, traceBack, readParams } from './explore.js';
-import { createChat, anthropicClient, listHypotheses, deleteHypothesis, MODEL, MAX_MESSAGE } from './chat.js';
+import { createChat, anthropicClient, listHypotheses, deleteHypothesis, listObservations, deleteObservation, MODEL, MAX_MESSAGE } from './chat.js';
+import { createExtractor } from './extract.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
@@ -113,16 +114,17 @@ export function createServer(storePath, options = {}) {
     }
   }
   const client = Object.hasOwn(options, 'chatClient') ? options.chatClient : anthropicClient();
-  const chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse } }) : null;
+  const chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse, storePath } }) : null;
+  const extractor = client ? createExtractor({ client, deps: { conn: () => conn, storePath } }) : null;
 
   // Requiring JSON forces a CORS preflight, so other websites cannot post here.
   const isJson = (req) => /^application\/json\s*(;\s*charset=[\w-]+\s*)?$/i.test(req.headers['content-type'] ?? '');
 
   // Known routes and their methods: anything else is 404, a wrong method 405.
   const methods = (p) => (p === '/api/profile' || p === '/api/records' ? ['GET', 'POST']
-    : ['/api/chat', '/api/chat/ack', '/api/chat/stop', '/api/chat/reset'].includes(p) ? ['POST']
-    : /^\/api\/hypotheses\/[^/]+$/.test(p) ? ['DELETE']
-    : ['/api/ai', '/api/hypotheses'].includes(p) ? ['GET']
+    : ['/api/chat', '/api/chat/ack', '/api/chat/stop', '/api/chat/reset', '/api/extract/stop'].includes(p) || /^\/api\/documents\/[^/]+\/(extract|consent)$/.test(p) ? ['POST']
+    : /^\/api\/(hypotheses|observations)\/[^/]+$/.test(p) ? ['DELETE']
+    : ['/api/ai', '/api/hypotheses', '/api/observations'].includes(p) ? ['GET']
     : ['/api/query', '/api/records/preview', '/api/documents', '/api/profile/change', '/api/charts'].includes(p) ? ['POST']
     : /^\/api\/(records|documents)\/[^/]+$/.test(p) ? ['DELETE']
     : /^\/api\/charts\/[^/]+$/.test(p) ? ['PATCH', 'DELETE']
@@ -156,8 +158,10 @@ export function createServer(storePath, options = {}) {
     }
     // Whether the chat can be used: never the key itself.
     if (pathname === '/api/ai') return send(res, 200, { available: !!chat, model: MODEL, ...(chat ? chat.info() : {}) });
-    if (pathname.startsWith('/api/chat') && !chat) {
-      return send(res, 503, { error: 'The chat needs an Anthropic API key. Put ANTHROPIC_API_KEY=… in a file named .env in the project folder, then restart Synome.', code: 'no-key' });
+    const reading = pathname === '/api/extract/stop' || /^\/api\/documents\/[^/]+\/(extract|consent)$/.test(pathname);
+    if ((pathname.startsWith('/api/chat') || reading) && !chat) {
+      const what = reading ? 'Reading documents with AI' : 'The chat';
+      return send(res, 503, { error: `${what} needs an Anthropic API key. Put ANTHROPIC_API_KEY=… in a file named .env in the project folder, then restart Synome.`, code: 'no-key' });
     }
     if (!conn || !getProfile(conn)) return send(res, 409, { error: 'No profile yet.' });
     const part = pathname.match(/^\/api\/part\/([^/]+)$/);
@@ -211,7 +215,8 @@ export function createServer(storePath, options = {}) {
     if (pathname === '/api/whatif' || pathname === '/api/traceback') {
       const params = readParams(query);
       params.id = resolveId(conn, params.id) ?? params.id; // unknown ids answer 404 below
-      return send(res, 200, await analyse((c) => (pathname === '/api/whatif' ? whatIf : traceBack)(c, params)));
+      const observations = query.get('obs') === '1'; // AI observations as context: only when the person switches them on
+      return send(res, 200, await analyse((c) => (pathname === '/api/whatif' ? whatIf : traceBack)(c, params, { observations })));
     }
     // ---------- dashboards and pinned charts ----------
     if (pathname === '/api/dashboard') return send(res, 200, dashboard(conn));
@@ -229,8 +234,24 @@ export function createServer(storePath, options = {}) {
       let id;
       try { id = decodeURIComponent(del[2]); } catch { return send(res, 400, { error: 'Bad id.' }); }
       if (del[1] === 'records') { deleteRecord(conn, id); return send(res, 200, { deleted: id }); }
-      return send(res, 200, { deleted: id, ...deleteDocument(conn, storePath, id) });
+      // Not while it is being read with AI; and nothing of it stays in the chat's memory.
+      if (extractor?.isReading(id)) return send(res, 409, { error: 'This document is being read with AI right now. Wait for it, or cancel the reading, then delete it.' });
+      const out = deleteDocument(conn, storePath, id);
+      chat?.forget(id);
+      return send(res, 200, { deleted: id, ...out });
     }
+    // ---------- reading a document with AI; consent per document ----------
+    const ai = pathname.match(/^\/api\/documents\/([^/]+)\/(extract|consent)$/);
+    if (ai) {
+      let id;
+      try { id = decodeURIComponent(ai[1]); } catch { return send(res, 400, { error: 'Bad id.' }); }
+      const body = await json(req);
+      if (ai[2] === 'consent') { giveConsent(conn, id, body?.consent); return send(res, 200, { consent: true }); }
+      // A closed connection cancels the upstream request.
+      res.on('close', () => { if (!res.writableFinished) extractor.stop(); });
+      return send(res, 200, await extractor.read(id, body));
+    }
+    if (pathname === '/api/extract/stop') { await json(req); return send(res, 200, { stopped: extractor.stop() }); }
     const file = pathname.match(/^\/api\/documents\/([^/]+)\/file$/);
     if (file) {
       let id;
@@ -244,7 +265,7 @@ export function createServer(storePath, options = {}) {
       // Everything that can refuse the change is checked first: a refused change makes no backup.
       checkProfileChange(conn, profile, body.mode, body.confirm, { typed: true });
       if (isNoChange(conn, profile, body.mode)) return send(res, 200, { profile, unchanged: true });
-      if (consoleBusy || analyses || chat?.info().busy) return send(res, 503, { error: 'A query is running; try again in a moment.' });
+      if (consoleBusy || analyses || chat?.info().busy || extractor?.busy()) return send(res, 503, { error: 'A query is running; try again in a moment.' });
       // Then the backup; a change that still fails rolls back, and the backup is there either way.
       const backup = backupStore(db, conn, storePath);
       const result = changeProfile(conn, storePath, profile, body.mode);
@@ -262,11 +283,12 @@ export function createServer(storePath, options = {}) {
     }
     // ---------- hypotheses (saved by the chat; the user can delete them) ----------
     if (pathname === '/api/hypotheses') return send(res, 200, { hypotheses: listHypotheses(conn) });
-    const hyp = pathname.match(/^\/api\/hypotheses\/([^/]+)$/);
+    if (pathname === '/api/observations') return send(res, 200, { observations: listObservations(conn) });
+    const hyp = pathname.match(/^\/api\/(hypotheses|observations)\/([^/]+)$/);
     if (hyp) {
       let id;
-      try { id = decodeURIComponent(hyp[1]); } catch { return send(res, 400, { error: 'Bad id.' }); }
-      deleteHypothesis(conn, id);
+      try { id = decodeURIComponent(hyp[2]); } catch { return send(res, 400, { error: 'Bad id.' }); }
+      (hyp[1] === 'hypotheses' ? deleteHypothesis : deleteObservation)(conn, id);
       return send(res, 200, { deleted: id });
     }
     // ---------- chat ----------

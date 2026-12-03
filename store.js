@@ -77,7 +77,7 @@ const SEARCH_PROPS = ['name', 'aliases', 'class']; // class: a medication's drug
 export function ensureIndexes(conn) {
   conn.query('CREATE INDEX structure_fma IF NOT EXISTS FOR (s:Structure) ON (s.fma)');
   conn.query('CREATE INDEX mesh_id IF NOT EXISTS FOR (m:Mesh) ON (m.id)');
-  for (const l of [...KNOWLEDGE_LABELS, 'Range', 'Record', 'Document', 'Chart', 'Hypothesis']) conn.query(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`);
+  for (const l of [...KNOWLEDGE_LABELS, 'Range', 'Record', 'Document', 'Chart', 'Hypothesis', 'Observation']) conn.query(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`);
   const ft = conn.query("SHOW INDEXES YIELD name, labelsOrTypes, properties WHERE name = 'node_name' RETURN labelsOrTypes, properties").rows[0];
   const same = (a, b) => JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...b].sort());
   if (ft && (!same(ft.labelsOrTypes, SEARCH_LABELS) || !same(ft.properties, SEARCH_PROPS))) conn.query('DROP INDEX node_name');
@@ -143,7 +143,7 @@ export const REL_TYPE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 // A node named by its Relate element id or by its stable id (knowledge 'marker:ferritin', record 'rec:…', 'doc:…',
 // 'chart:…', 'hyp:…'): its element id, or null.
 // The stable id's prefix names the label, so the lookup uses that label's id index (never a scan of every node).
-const ID_LABEL = { ...KNOWLEDGE_PREFIX, gene: 'Gene', range: 'Range', rec: 'Record', doc: 'Document', chart: 'Chart', hyp: 'Hypothesis' };
+const ID_LABEL = { ...KNOWLEDGE_PREFIX, gene: 'Gene', range: 'Range', rec: 'Record', doc: 'Document', chart: 'Chart', hyp: 'Hypothesis', obs: 'Observation' };
 export function resolveId(conn, id) {
   if (typeof id !== 'string' || !NODE_ID.test(id)) return null;
   const byEid = conn.query('MATCH (n) WHERE elementId(n) = $id RETURN elementId(n) AS e', { id }).rows[0]?.e;
@@ -186,8 +186,9 @@ const ANCHORS = `MATCH (n) WHERE elementId(n) = $id
     WITH n, direct, collect(DISTINCT i) AS indirect
     WITH n, CASE WHEN n:Structure THEN [n] WHEN size(direct) > 0 THEN direct ELSE indirect END AS anchors`;
 export function coveredMeshes(conn, id) {
-  // A personal record or document is shown where what it is about is shown.
-  const about = conn.query('MATCH (r) WHERE elementId(r) = $id AND (r:Record OR r:Document) MATCH (r)-[:OF|SHOWS]->(t) RETURN elementId(t) AS t', { id }).rows;
+  // A personal record or document, or an AI observation of an image, is shown where what it is about is shown.
+  const about = conn.query(`MATCH (r) WHERE elementId(r) = $id AND (r:Record OR r:Document OR r:Observation)
+    MATCH (r)-[:OF|SHOWS|ABOUT]->(t) WHERE NOT r:Observation OR t:Structure RETURN elementId(t) AS t`, { id }).rows;
   if (about.length) return [...new Map(about.flatMap((a) => coveredMeshes(conn, a.t)).map((m) => [m.id, m])).values()];
   return conn.query(`${ANCHORS}
     UNWIND CASE WHEN size(anchors) = 0 THEN [null] ELSE anchors END AS a

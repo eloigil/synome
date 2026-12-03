@@ -6,7 +6,7 @@ import { selection, select, showPath } from './selection.js';
 import { asOf } from './time.js';
 import { drawChain } from './graph.js';
 import { el, getJson, ask } from './util.js';
-import { STATUS_WORDS, stateWord, loopNote } from './shared.js';
+import { STATUS_WORDS, AI_OBS_LABEL, stateWord, loopNote } from './shared.js';
 
 const OUTCOME = {
   matches: ['Matches', 'ok'], mixed: ['Mixed', 'warn'], contradicts: ['Contradicts', 'bad'], 'in-range': ['In range', 'neutral'],
@@ -24,6 +24,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function setupExplore(pane, { showTab, openConsole }) {
   let current = null, data = null, request = 0, picked = null, pickRequest = 0;
+  let withObs = false; // "Include AI observations": off by default, for this page session only
   const head = el('div', null, 'explore-head');
   const chain = el('div', null, 'chain');
   const steps = el('div', null, 'chain-steps');
@@ -32,6 +33,8 @@ export function setupExplore(pane, { showTab, openConsole }) {
   pane.append(head, chain, steps, list, hyps);
   const button = (text, action, cls = 'chip') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
   const chip = ([text, cls]) => el('span', text, `outcome ${cls}`);
+  // An AI observation beside a row: never counted, labelled.
+  const obsChip = (o) => { const c = chip([`${AI_OBS_LABEL} (${o.part}, ${o.date}): ${o.text.length > 90 ? o.text.slice(0, 89) + '…' : o.text}`, 'ai']); c.title = o.text; return c; };
   const clearPath = () => { picked = null; chain.replaceChildren(); steps.replaceChildren(); };
 
   head.replaceChildren(el('p', 'Select something in the graph or the body, then choose "What if…" or "Trace back" in its details. Rows in My records offer them too.', 'muted'));
@@ -64,7 +67,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
     const { mode, id, dir, hops } = current;
     head.replaceChildren(el('p', 'Following the paths…', 'muted'));
     try {
-      const r = await getJson(`/api/${mode}?id=${encodeURIComponent(id)}&dir=${dir}&hops=${hops}&date=${asOf.date}`);
+      const r = await getJson(`/api/${mode}?id=${encodeURIComponent(id)}&dir=${dir}&hops=${hops}&date=${asOf.date}${withObs ? '&obs=1' : ''}`);
       if (mine !== request) return;
       data = { mode, ...r };
       render();
@@ -85,6 +88,14 @@ export function setupExplore(pane, { showTab, openConsole }) {
     hops.addEventListener('change', () => { current.hops = Number(hops.value); load(); });
     if (data.mode === 'whatif') box.append(button(`Switch to ${stateWord(data.start.type, current.dir === 'high' ? -1 : 1)}`, () => { current.dir = current.dir === 'high' ? 'low' : 'high'; load(); }));
     box.append(hops, button('Show Cypher', () => openConsole(data.cypher)));
+    const sw = el('label', null, 'small');
+    const cb = el('input');
+    cb.type = 'checkbox'; cb.checked = withObs;
+    cb.addEventListener('change', () => { withObs = cb.checked; load(); });
+    sw.append(cb, ' Include AI observations (not a diagnosis)');
+    box.append(sw);
+    if (withObs) box.append(el('p', `${data.observations?.rule ?? ''} ${data.observations ? `${plural(data.observations.count, 'observation')} shown.` : ''}`, 'muted small'));
+    if (withObs && data.observations?.start.length) { const p = el('div'); p.append(el('span', `About ${data.start.name} itself: `, 'small'), ...data.observations.start.map(obsChip)); box.append(p); }
     return box;
   }
 
@@ -146,6 +157,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
         sub.append(el('div', other ? `${other.toLowerCase()}: ${plain}` : `${what}: ${OUTCOME[x.outcome][0].toLowerCase()}`));
       }
       if (r.note && !(other && r.outcome === 'not-checked')) sub.append(el('div', r.note));
+      for (const o of r.observations ?? []) sub.append(obsChip(o));
       if (r.loops.length) sub.append(el('div', loopNote(r.loops), 'loop'));
       ul.append(row(r, [line], sub));
     }
@@ -168,6 +180,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
         if (r.counter) chips.append(chip([`${r.counter} of your results point${r.counter === 1 ? 's' : ''} the other way`, 'bad']), ' ');
         if (r.inRange) chips.append(chip([`${r.inRange} in range`, 'neutral']), ' ');
         for (const c of r.context) chips.append(chip([c, 'none']), ' ');
+        for (const o of r.observations ?? []) chips.append(obsChip(o), ' ');
         const sub = el('div', r.best.text, 'sub');
         if (r.best.loops.length) sub.append(el('div', loopNote(r.best.loops), 'loop'));
         ul.append(row(r, chips.childNodes.length ? [line, chips] : [line], sub));

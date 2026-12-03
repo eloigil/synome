@@ -4,8 +4,9 @@
 // Input shape (rows typed by hand now; extracted by AI in later features), all fields optional except kind:
 //   { kind: 'result' | 'taking' | 'episode' | 'finding', name (as typed), targetId, value, valueText, unit, date,
 //     start, end, rangeLow, rangeHigh (as printed on the report), dose, severity, text, note, originalText,
-//     id (when editing a saved record), include (false = start unticked) }
-// openConfirm({ rows, documentId, title, defaultDate, intro }) resolves to the saved record ids, or null if closed.
+//     id (when editing a saved record), include (false = start unticked), hints (lines shown under the row, e.g. from
+//     the AI reading; never saved) }
+// openConfirm({ rows, documentId, title, defaultDate, intro, sideText, sideDoc }) resolves to the saved record ids, or null.
 import { el, getJson, postJson, flash } from './util.js';
 import { SEVERITIES, looksNumeric, statusText, valueWithUnit } from './shared.js';
 import { recordsChanged, today } from './time.js';
@@ -28,8 +29,11 @@ const FIELDS = {
 const numeric = looksNumeric; // includes "1 200" and "1'200", which the server refuses until retyped
 
 let seq = 0;
+const plainRow = ({ hints, aiRead, notInGraph, choices, ...row }) => row; // page-only fields stay on the page
 // sideText: the document's own text (e.g. a pasted report), shown beside the table while typing rows from it.
-export function openConfirm({ rows = [], documentId = null, title = 'Check before saving', defaultDate = today(), intro = null, sideText = null } = {}) {
+// sideDoc: { id, mime, path } of the stored file, shown beside the table (image, PDF or text) so each value can be checked.
+// Rows may carry `choices` (other matching items, e.g. body parts), offered in the row's picker.
+export function openConfirm({ rows = [], documentId = null, title = 'Check before saving', defaultDate = today(), intro = null, sideText = null, sideDoc = null } = {}) {
   const dialog = el('dialog', null, 'confirm');
   dialog.setAttribute('aria-label', title);
   const status = el('span', null, 'muted');
@@ -49,10 +53,26 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
   const foot = el('div', null, 'confirm-foot');
   foot.append(status, cancel, save);
   let middle = body;
-  if (sideText) {
-    middle = el('div', null, 'confirm-split');
+  const file = sideDoc?.path && (sideDoc.mime?.startsWith('image/') || sideDoc.mime === 'application/pdf' || sideDoc.mime === 'text/plain');
+  if (sideText || file) {
+    middle = el('div', null, `confirm-split${file ? ' wide' : ''}`);
     const side = el('aside', null, 'confirm-side');
-    side.append(el('h3', 'Text of the document'), el('p', sideText, 'doc-text'));
+    if (file) {
+      const src = `/api/documents/${encodeURIComponent(sideDoc.id)}/file`;
+      side.append(el('h3', 'The document'));
+      // A browser without a PDF viewer shows the fallback line instead of an empty box.
+      if (sideDoc.mime === 'text/plain') {
+        // A stored text file: fetched and shown as plain text (never as HTML).
+        const pre = el('pre', 'Loading…', 'doc-text');
+        side.append(pre);
+        fetch(src).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status))))).then((t) => { pre.textContent = t; }, () => { pre.textContent = 'Could not load the file.'; });
+      } else if (sideDoc.mime === 'application/pdf') { const f = el('object'); f.data = src; f.type = 'application/pdf'; f.append(el('p', 'This browser cannot show the PDF here: use "Open in a new tab".', 'muted small')); side.append(f); }
+      else { const img = el('img'); img.src = src; img.alt = 'The document'; side.append(img); }
+      const open = el('a', 'Open in a new tab', 'small');
+      open.href = src; open.target = '_blank'; open.rel = 'noopener';
+      side.append(open);
+    }
+    if (sideText) side.append(el('h3', 'Text of the document'), el('p', sideText, 'doc-text'));
     middle.append(body, side);
   }
   dialog.append(head, adders, middle, foot);
@@ -94,8 +114,8 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
   function addRow(data) {
     const item = { data: { ...data }, inputs: {}, result: null, dupSeen: false };
     const d = item.data;
-    if (d.kind === 'result' || d.kind === 'finding') d.date ??= defaultDate;
-    else d.start ??= defaultDate;
+    // A row read by AI arrives with every date it has (an empty one is deliberate: nothing was written).
+    if (!d.aiRead) { if (d.kind === 'result' || d.kind === 'finding') d.date ??= defaultDate; else d.start ??= defaultDate; }
     const table = section(d.kind);
     const tr = el('tr');
     const n = ++seq;
@@ -215,7 +235,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
     const mine = ++request;
     const snapshot = items.slice();
     try {
-      const { rows: out } = await postJson('/api/records/preview', { rows: snapshot.map((i) => ({ ...i.data, include: i.data.include !== false })), documentId });
+      const { rows: out } = await postJson('/api/records/preview', { rows: snapshot.map((i) => ({ ...plainRow(i.data), include: i.data.include !== false })), documentId });
       if (mine !== request) return;
       previewError = null;
       snapshot.forEach((item, k) => show(item, out[k]));
@@ -233,11 +253,12 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
     item.result = r;
     const d = item.data;
     // Ambiguous or unknown names: offer the candidates.
-    item.choose.hidden = !r.candidates?.length;
-    if (r.candidates?.length) {
-      const first = el('option', r.notInGraph ? 'Similar items in the graph…' : 'Choose the matching item…');
+    const cands = r.candidates?.length ? r.candidates : d.choices ?? [];
+    item.choose.hidden = !cands.length;
+    if (cands.length) {
+      const first = el('option', r.notInGraph ? 'Similar items in the graph…' : r.candidates?.length ? 'Choose the matching item…' : 'Other matching items…');
       first.value = '';
-      item.choose.replaceChildren(first, ...r.candidates.map((c) => { const o = el('option', `${c.name} (${c.labels.join(', ')})`); o.value = c.id; o.dataset.name = c.name; return o; }));
+      item.choose.replaceChildren(first, ...cands.map((c) => { const o = el('option', `${c.name} (${c.labels.join(', ')})`); o.value = c.id; o.dataset.name = c.name; return o; }));
     }
     // A possible duplicate starts unticked (once; the user may tick it again).
     if (r.duplicate && !item.dupSeen) { item.dupSeen = true; d.include = false; item.include.checked = false; }
@@ -265,6 +286,8 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
     for (const e of r.errors ?? []) lines.push(el('span', e, 'err'));
     if (r.duplicate) lines.push(el('span', 'Possibly saved already: the same item on the same date is in your records. Left unticked; tick it to save anyway.', 'warn'));
     for (const w of r.warnings ?? []) lines.push(el('span', w, 'warn'));
+    for (const h of d.hints ?? []) lines.push(el('span', h, d.notInGraph ? 'muted' : 'warn'));
+    if (d.aiRead && d.originalText) lines.push(el('span', `On the document: "${d.originalText}"`, 'muted'));
     // No unit typed: offer the marker's units as one-click choices; the status stays unknown until one is chosen.
     if (d.kind === 'result' && !d.unit && r.target?.unit && item.inputs.unit) {
       const box = el('span');
@@ -301,7 +324,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
       saving = true; update();
       try {
         const included = items.filter((i) => i.data.include !== false);
-        const r = await postJson('/api/records', { rows: included.map((i) => ({ ...i.data, include: true })), documentId });
+        const r = await postJson('/api/records', { rows: included.map((i) => ({ ...plainRow(i.data), include: true })), documentId });
         saved = r.saved;
         const skipped = items.filter((i) => i.data.include === false).map((i) => `${i.data.name || '(unnamed)'}${i.result?.errors?.length ? ` (${i.result.errors[0]})` : i.result?.duplicate ? ' (possible duplicate)' : ' (unticked)'}`);
         const verb = included.every((i) => i.data.id) ? 'Updated' : 'Saved';

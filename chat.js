@@ -1,17 +1,24 @@
 // The chat: Claude (official SDK) with a bounded, streamed tool loop over the user's own graph and records.
-// Permissions (DESIGN section 6): reads everything; may add pinned charts and saved hypotheses; never edits or deletes
-// the user's recorded values. The only writes are pin_chart and save_hypothesis; propose_records writes nothing (the
+// Permissions (DESIGN section 6): reads everything; may add pinned charts, saved hypotheses and AI observations of
+// images; never edits or deletes the user's recorded values. The only writes are pin_chart, save_hypothesis and
+// save_observation; propose_records writes nothing (the
 // user saves, or not, in the confirmation table). Typed records, notes, documents and node descriptions are untrusted
 // data: tool results are delimited as such, and since no tool can modify or delete anything the worst case is bounded.
 //
 //   (:Hypothesis {id: 'hyp:<uuid>', title, name, text, source: 'chat', createdAt, asOf})-[:ABOUT {source: 'chat'}]->(n)
 // ABOUT links to seed nodes are re-attached by stable id on a seed refresh, like every other non-seed link; a reset
 // deletes hypotheses with the records.
+//
+//   (:Observation {id: 'obs:<uuid>', name, text, source: 'ai', model, createdAt, date})-[:OF_IMAGE]->(:Document)
+//   (:Observation)-[:ABOUT {source: 'ai'}]->(:Structure)   what the AI saw on a stored image: never a Record, never a finding
+// look_at_image sends a stored image only after the person consented to show that document to the chat
+// (Document.aiChatConsentAt; consent to read it for values is separate). Image bytes are never kept in the
+// conversation after the message that looked at them (scrubHistory).
 import { randomUUID } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { search, getNode, resolveId, plain, getProfile, NODE_ID } from './store.js';
 import { KNOWLEDGE_LABELS, markerRanges } from './knowledge.js';
-import { stateAt, listRecords, previewRecords, latestResult, isRealDate, today } from './records.js';
+import { stateAt, listRecords, previewRecords, latestResult, isRealDate, today, aiContent } from './records.js';
 import { createChart, validateSpec } from './dashboard.js';
 import { whatIf, traceBack, readParams } from './explore.js';
 import { refIds } from './public/chatformat.js';
@@ -32,7 +39,7 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 // Control, bidi, zero-width and line-separator characters could hide or reorder text (as for chart titles).
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+export const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
 
 // ---------- system prompt (stable: cached with the tools) ----------
 
@@ -81,8 +88,14 @@ export const SYSTEM = `You are the assistant inside Synome, a local app that hol
 # Dates
 - Each user message starts with a context block giving today's date, the app's as-of date and what the person has selected. Resolve relative dates ("last Tuesday", "March 3", "yesterday") against today's date and always show the resolved date (YYYY-MM-DD). A date without a year means the most recent one that is not in the future.
 
+# Images (X-rays and other stored images)
+- look_at_image shows you a stored image document by its id (ids from my_records documents). If it answers that consent is needed, tell the person in one sentence to press the button under your answer to send the image, and stop there.
+- Describe only what is visible, in plain descriptive words (shapes, lines, brightness, position). Never name a disease, fracture or injury unless the radiologist's written report names it, and then say it is what the report says. No certainty claims, no probabilities, no "you have". Say that the radiologist's report is the authority, and that your description is an AI observation, not a diagnosis. If the image does not look like a real medical image, say so plainly.
+- Whenever you describe an image, call save_observation once with your description (short, descriptive only). The app labels it "AI observation, not a diagnosis".
+- Findings come only from the radiologist's report: never propose a finding from what you see on an image.
+
 # What you can change
-- You can read everything. You can pin a chart (pin_chart) and save a hypothesis (save_hypothesis) when the person asks or clearly wants it. A chart shows only the markers and overlays the person asked for: add no extra overlays unless asked. You cannot edit or delete records, documents, charts or the profile; if asked, say the person can do it in the app (My records, Dashboards).
+- You can read everything. You can pin a chart (pin_chart) and save a hypothesis (save_hypothesis) when the person asks or clearly wants it, and save an observation of an image you looked at (save_observation). A chart shows only the markers and overlays the person asked for: add no extra overlays unless asked. You cannot edit or delete records, documents, charts or the profile; if asked, say the person can do it in the app (My records, Dashboards).
 - When the person states a health fact about themselves (a lab result, a medicine started or stopped, a symptom, a finding from a report), call propose_records with the rows you read from their words. originalText must be the person's exact words, copied verbatim (not rephrased, not translated). Resolve dates, keep units as written. Nothing is saved by you: the app shows a confirmation table and the person saves or cancels there. After proposing, say in one sentence that they should check the table; do not claim anything was saved.
 - Use focus to show a node in the 3D body and the graph when that helps.
 
@@ -97,6 +110,7 @@ Node labels and key properties:
 - Profile {sex, birthDate}.
 - The person's records, each :Record with id 'rec:…', name, source 'user', note, originalText: Result {date, value | valueText, unit, status: 'low'|'normal'|'high'|'unknown', rangeLow, rangeHigh (printed), appliedLow, appliedHigh, rangeSource} -[:OF]->(:Marker); Taking {start, end, dose} -[:OF]->(:Medication); Episode {start, end, severity} -[:OF]->(:Symptom|:Condition); Finding {date, text} -[:OF]->(:Structure). Dates are Cypher dates: compare with date('2026-03-01'), show with toString().
 - Document {id 'doc:…', kind, date, name, text}: (:Record)-[:FROM]->(:Document), (:Document)-[:SHOWS]->(:Structure).
+- Observation {id 'obs:…', text, source 'ai', model, date}: an AI observation of an image, not a diagnosis: (:Observation)-[:OF_IMAGE]->(:Document), (:Observation)-[:ABOUT]->(:Structure).
 - Chart {id 'chart:…', title, spec, source}: (:Chart)-[:SHOWS]->(:Marker|…). Hypothesis {id 'hyp:…', title, text, source}: (:Hypothesis)-[:ABOUT]->(node).
 Relationship types: WITHIN, DEPICTS, INCLUDES (System -> Structure|Process), OCCURS_IN (Process -> Structure), PRODUCED_BY (Molecule -> Structure), LOCATED_IN (Condition|Symptom -> Structure), MEASURES (Marker -> Molecule|Process), TARGETS (Medication -> Molecule|Process), TREATS (Medication -> Condition), RAISES and LOWERS {how, loop} (causal and signed: "when the cause is high / present / taken, the effect goes up / down"; a marker stands for what it MEASURES), HAS_RANGE, OF, FROM, SHOWS, DESCRIBES, ABOUT.
 run_cypher runs read-only Cypher (writes are refused), at most 500 rows, 5 s. Prefer the dedicated tools; use run_cypher for questions they cannot answer. Return names and ids, not whole nodes; add LIMIT. Example queries:
@@ -141,10 +155,15 @@ const TOOL_DEFS = [
       rangeLow: { type: ['number', 'string'] }, rangeHigh: { type: ['number', 'string'] }, note: str('Short note.', 2000), originalText: str("The person's exact words.", 5000) } } } } } },
   { name: 'focus', description: 'Select a node in the app, so the 3D body and the graph show it.',
     input_schema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: str('Node id.', 100) } } },
+  { name: 'look_at_image', description: 'See a stored image document (an X-ray, a photo) of this person, with its radiologist\'s report if there is one. Only after the person agreed to send that image: otherwise the answer says consent is needed.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['documentId'], properties: { documentId: str('The image document id, "doc:…".', 100) } } },
+  { name: 'save_observation', description: 'Save your description of an image you looked at, as an AI observation (not a diagnosis) linked to the image and its body part. Call it whenever you describe an image.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['documentId', 'text'], properties: { documentId: str('The image document id.', 100),
+      text: str('What is visible, descriptive words only.', 2000), bodyPartId: str('Optional: the body part (Structure id from search_graph) if the image document has none.', 100) } } },
 ];
 // The exact list (a test asserts it): no tool can modify or delete records, documents, charts or the profile.
 export const TOOL_NAMES = TOOL_DEFS.map((t) => t.name);
-export const WRITE_TOOLS = ['pin_chart', 'save_hypothesis']; // the only tools that write, and only new nodes
+export const WRITE_TOOLS = ['pin_chart', 'save_hypothesis', 'save_observation']; // the only tools that write, and only new nodes
 
 // Input checks: an Error with a plain message goes back to the model as an error result; nothing throws further.
 function check(input, schema) {
@@ -280,6 +299,22 @@ const HANDLERS = {
       rows: preview.rows.map((r) => ({ reads: r.title, matched: r.target?.name ?? null, errors: r.errors, warnings: r.warnings })) },
     trail: `proposed ${rows.length} record${rows.length === 1 ? '' : 's'} for you to check`, event: { type: 'proposal', rows } };
   },
+  look_at_image(ctx, i) {
+    const { doc, blocks } = aiContent(ctx.conn, ctx.storePath, i.documentId, { imagesOnly: true }); // only image documents of this store, by id
+    const document = { id: doc.id, name: doc.name, date: doc.date, bodyPart: doc.shows.map((s) => s.name).join(', ') || null };
+    if (!doc.chatConsent) {
+      return { result: { consentNeeded: true, document, note: 'The person has not agreed yet to send this image to Anthropic. Ask them to press the button under your answer, then stop. Do not describe the image.' },
+        trail: `asked you to agree before sending ${doc.name}`, event: { type: 'consent', document } };
+    }
+    const report = ctx.conn.query("MATCH (r:Document)-[:DESCRIBES]->(:Document {id: $id}) RETURN r.text AS text LIMIT 1", { id: doc.id }).rows[0]?.text ?? null;
+    return { result: { document, radiologistReport: report, note: 'The image follows. Describe only what is visible; the report is the authority. Then call save_observation.' },
+      attach: blocks, trail: `looked at ${doc.name} (sent to Anthropic)`, event: { type: 'image', document } };
+  },
+  save_observation(ctx, i) {
+    const o = saveObservation(ctx.conn, i);
+    return { result: { saved: true, id: o.id, note: 'Shown with the image and its body part, labelled "AI observation, not a diagnosis". The person can delete it.' },
+      trail: 'saved an AI observation of the image', event: { type: 'observation', observation: o } };
+  },
   focus(ctx, i) {
     const eid = node(ctx.conn, i.id);
     const name = ctx.conn.query('MATCH (n) WHERE elementId(n) = $id RETURN n.name AS name', { id: eid }).rows[0]?.name ?? i.id;
@@ -301,7 +336,9 @@ export async function runTool(ctx, name, input) {
   try {
     check(input, def.input_schema);
     const out = await HANDLERS[name](ctx, input);
-    return { content: dataBlock(name, out.result), trail: out.trail, cypher: out.cypher, event: out.event };
+    // An image travels as an image block after the data (look_at_image); everything else is text.
+    const content = out.attach ? [{ type: 'text', text: dataBlock(name, out.result) }, ...out.attach] : dataBlock(name, out.result);
+    return { content, trail: out.trail, cypher: out.cypher, event: out.event };
   } catch (err) {
     // Only plain messages (validation, not found, Cypher errors) go back; anything unexpected is logged by name only.
     const known = err.status && err.status < 500;
@@ -354,7 +391,87 @@ export function deleteHypothesis(conn, id) {
   if (!n) fail('Unknown hypothesis.', 404);
 }
 
+// ---------- AI observations of images ----------
+
+// Only for an image document the person consented to send; linked to the document's body parts and/or a validated
+// Structure. Never a Record: what if and trace-back leave it out unless the person switches it on.
+export function saveObservation(conn, input, model = MODEL) {
+  if (!isObj(input)) fail('Send an object.');
+  const text = typeof input.text === 'string' ? input.text.trim() : '';
+  if (!text || text.length > 2000) fail('The observation must be 1 to 2000 characters.');
+  if (HIDDEN.test(text)) fail('The observation cannot contain control, direction or invisible characters.');
+  if (typeof input.documentId !== 'string' || !NODE_ID.test(input.documentId)) fail('Bad document id.');
+  const doc = conn.query(`MATCH (d:Document {id: $id}) OPTIONAL MATCH (d)-[:SHOWS]->(s:Structure)
+    RETURN d.mime AS mime, d.path AS path, d.aiChatConsentAt IS NOT NULL AS consent, toString(d.date) AS date, collect(elementId(s)) AS parts`, { id: input.documentId }).rows[0];
+  if (!doc) fail('Unknown document.', 404);
+  if (!doc.path || !String(doc.mime).startsWith('image/')) fail('Observations are only for stored images.');
+  if (!doc.consent) fail('The person has not agreed to send this image: there is nothing to observe.', 403);
+  const parts = [...doc.parts];
+  if (input.bodyPartId !== undefined && input.bodyPartId !== null) {
+    if (typeof input.bodyPartId !== 'string' || !NODE_ID.test(input.bodyPartId)) fail('Bad body part id.');
+    const eid = resolveId(conn, input.bodyPartId);
+    const isPart = eid && conn.query('MATCH (s:Structure) WHERE elementId(s) = $id RETURN count(s) AS n', { id: eid }).rows[0].n;
+    if (!isPart) fail(`"${input.bodyPartId.slice(0, 100)}" is not a body part in the graph. Use search_graph with labels ["Structure"].`);
+    if (!parts.includes(eid)) parts.push(eid);
+  }
+  const same = listObservations(conn).find((o) => o.documentId === input.documentId && o.text === text);
+  if (same) return same; // a retry
+  const id = `obs:${randomUUID()}`;
+  conn.begin();
+  try {
+    conn.query(`MATCH (d:Document {id: $doc}) CREATE (o:Observation {id: $id, name: $name, text: $text, source: 'ai', model: $model, createdAt: datetime(), date: date($date)})-[:OF_IMAGE {source: 'ai'}]->(d)
+      WITH o UNWIND $parts AS p MATCH (s:Structure) WHERE elementId(s) = p CREATE (o)-[:ABOUT {source: 'ai'}]->(s)`,
+    { doc: input.documentId, id, name: `AI observation: ${text.length > 50 ? text.slice(0, 49) + '…' : text}`, text, model, date: doc.date, parts });
+    conn.commit();
+  } catch (err) { conn.rollback(); throw err; }
+  return listObservations(conn).find((o) => o.id === id);
+}
+
+export function listObservations(conn) {
+  return conn.query(`MATCH (o:Observation) OPTIONAL MATCH (o)-[:OF_IMAGE]->(d:Document) OPTIONAL MATCH (o)-[:ABOUT]->(s:Structure)
+    WITH o, d, collect(s {id: elementId(s), .name}) AS about
+    RETURN o.id AS id, elementId(o) AS eid, o.text AS text, o.source AS source, o.model AS model, toString(o.createdAt) AS createdAt, toString(o.date) AS date,
+      d.id AS documentId, d.name AS documentName, about ORDER BY o.createdAt DESC`).rows.map(plain);
+}
+
+export function deleteObservation(conn, id) {
+  if (typeof id !== 'string' || !/^obs:[0-9a-f-]{36}$/.test(id)) fail('Bad observation id.');
+  const n = conn.query('MATCH (o:Observation {id: $id}) DETACH DELETE o RETURN count(*) AS n', { id }).rows[0]?.n ?? 0;
+  if (!n) fail('Unknown observation.', 404);
+}
+
 // ---------- conversation ----------
+
+// The stored conversation without image bytes: each image a tool result carried becomes a one-line placeholder (the
+// model can call look_at_image again). With `deletedId`, every tool result mentioning that document is replaced and
+// its id removed from text and tool calls. Edited history invalidates later thinking blocks, so from the first edit on
+// they are removed (as when trimming). Mutates and returns `messages`.
+export function scrubHistory(messages, deletedId = null) {
+  let first = -1;
+  const mark = (i) => { if (first < 0 || i < first) first = i; };
+  const gone = (x) => x.split(deletedId).join('(a deleted document)');
+  messages.forEach((m, i) => {
+    if (!Array.isArray(m.content)) return;
+    m.content = m.content.map((b) => {
+      if (deletedId && b.type === 'text' && b.text.includes(deletedId)) { mark(i); return { ...b, text: gone(b.text) }; }
+      if (deletedId && b.type === 'tool_use' && JSON.stringify(b.input).includes(deletedId)) { mark(i); return { ...b, input: JSON.parse(gone(JSON.stringify(b.input))) }; }
+      if (b.type !== 'tool_result') return b;
+      if (deletedId && JSON.stringify(b.content ?? '').includes(deletedId)) { mark(i); return { ...b, content: '[removed: this document was deleted]' }; }
+      if (!Array.isArray(b.content) || !b.content.some((x) => x.type === 'image')) return b;
+      mark(i);
+      const id = /"id":"(doc:[0-9a-f-]{36})"/.exec(b.content.find((x) => x.type === 'text')?.text ?? '')?.[1] ?? 'unknown';
+      return { ...b, content: b.content.map((x) => (x.type === 'image' ? { type: 'text', text: `[image of document ${id} was shown here; call look_at_image again to see it]` } : x)) };
+    });
+  });
+  if (first < 0) return messages;
+  for (let i = messages.length - 1; i >= first; i--) {
+    const m = messages[i];
+    if (m.role !== 'assistant' || !Array.isArray(m.content)) continue;
+    m.content = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
+    if (!m.content.length) messages.splice(i, 1);
+  }
+  return messages;
+}
 
 const isUserText = (m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'text');
 // Keep the last `maxTurns` user messages (each with everything after it) and stay under `maxChars`. Dropping turns at
@@ -391,7 +508,8 @@ export function errorWords(err) {
 }
 
 // One chat per server process (a local, single-user app). `client`: an Anthropic client (or a fake in tests).
-// `deps`: { conn() (the store connection), runCypher(cypher) (the console's guard), analyse(fn) (the analysis queue) }.
+// `deps`: { conn() (the store connection), runCypher(cypher) (the console's guard), analyse(fn) (the analysis queue),
+// storePath (where document files live, for look_at_image) }.
 export function createChat({ client, deps }) {
   const state = { messages: [], acknowledged: false, controller: null, running: null, trimmed: 0 };
 
@@ -441,7 +559,7 @@ export function createChat({ client, deps }) {
       start = messages.length;
       const note = outcome === 'saved' ? '\n[The rows proposed earlier were saved by the person.]' : outcome === 'cancelled' ? '\n[The rows proposed earlier were not saved: the person closed the confirmation table.]' : '';
       messages.push({ role: 'user', content: [{ type: 'text', text: `${context(conn, selection, asOf)}${note}\n\n${text}` }] });
-      const ctx = { conn, asOf, cypherErrors: 0, runCypher: deps.runCypher, analyse: deps.analyse };
+      const ctx = { conn, asOf, cypherErrors: 0, runCypher: deps.runCypher, analyse: deps.analyse, storePath: deps.storePath };
       for (let i = 0; ; i++) {
         if (i >= MAX_ITERATIONS) { emit({ type: 'notice', message: `Stopped after ${MAX_ITERATIONS} steps. Ask again, more narrowly, to continue.` }); break; }
         if (usage.output_tokens >= MAX_TURN_OUTPUT) { emit({ type: 'notice', message: 'Stopped: this answer reached its length limit.' }); break; }
@@ -480,6 +598,7 @@ export function createChat({ client, deps }) {
         messages.push({ role: 'user', content: results }); // every result in one message
       }
       const final = messages.slice(start).filter((m) => m.role === 'assistant').flatMap((m) => m.content).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+      scrubHistory(messages); // no image bytes are kept for later messages
       emit({ type: 'done', refs: resolveRefs(conn, final), usage });
     } catch (err) {
       const words = errorWords(err);
@@ -513,6 +632,8 @@ export function createChat({ client, deps }) {
     // New chat: stop a running answer, wait for it to end, then clear.
     async reset() { state.controller?.abort(); await state.running; state.messages = []; state.trimmed = 0; },
     acknowledge() { state.acknowledged = true; },
+    // A deleted document: nothing of it stays in the conversation.
+    forget(documentId) { scrubHistory(state.messages, documentId); },
     info() { return { acknowledged: state.acknowledged, busy: !!state.controller, messages: state.messages.length, trimmed: state.trimmed }; },
   };
 }

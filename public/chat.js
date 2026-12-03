@@ -2,12 +2,12 @@
 // as-of date with each message; can select nodes, pin charts, save hypotheses and open the confirmation table with rows
 // read from a typed sentence. Assistant and user text is only ever set with textContent (see chatformat.js).
 import { selection, select } from './selection.js';
-import { asOf } from './time.js';
+import { asOf, recordsChanged } from './time.js';
 import { openConfirm } from './confirm.js';
 import { el, getJson, postJson, ask } from './util.js';
 import { lineReader, formatText } from './chatformat.js';
 import { markerChart, responsive, timeDomain } from './charts.js';
-import { dayNum } from './shared.js';
+import { dayNum, AI_OBS_LABEL } from './shared.js';
 
 const STARTERS = ['What do my latest results say?', 'What could explain my fatigue?', 'Chart my ferritin and haemoglobin', 'I started omeprazole 20 mg on 3 March'];
 const NOTICE = 'Your messages, and the parts of your graph and records the assistant reads to answer, are sent to Anthropic\'s API (Claude). Chats are not saved to your graph: New chat or restarting Synome clears them.';
@@ -141,7 +141,7 @@ export function setupChat(pane, { showTab, openConsole }) {
     msg.append(status, textBox, extras, trail);
     log.append(msg);
     scroll();
-    let text = '', refs = {}, frame = 0, proposal = null, ended = false;
+    let text = '', refs = {}, frame = 0, proposal = null, ended = false, consentAsk = null;
     const draw = () => { frame = 0; renderBlocks(textBox, formatText(text, refs)); scroll(); };
     const failWith = (words, retry) => {
       const p = el('p', words, 'err');
@@ -167,6 +167,22 @@ export function setupChat(pane, { showTab, openConsole }) {
         selection.dispatchEvent(new CustomEvent('hypotheses'));
       } else if (e.type === 'proposal') proposal = e.rows;
       else if (e.type === 'focus') select(e.id, 'chat');
+      else if (e.type === 'image') {
+        // The answer describes an image: label the whole answer, visibly.
+        if (!msg.classList.contains('ai-observed')) { msg.classList.add('ai-observed'); msg.prepend(el('span', AI_OBS_LABEL, 'ai-badge')); }
+      } else if (e.type === 'observation') {
+        const card = el('div', null, 'chat-obs');
+        const o = e.observation;
+        const note = el('p', `Saved to your graph with ${o.documentName ?? 'the image'}${o.about?.length ? ` and the ${o.about.map((a) => a.name).join(', ')}` : ''}. The radiologist's report is the authority. `, 'small muted');
+        note.append(button('Delete', async (ev) => {
+          ev.target.disabled = true;
+          try { await getJson(`/api/observations/${encodeURIComponent(o.id)}`, { method: 'DELETE' }); note.textContent = 'Deleted.'; recordsChanged(); }
+          catch (err) { note.append(el('span', ` ${err.message}`, 'err')); ev.target.disabled = false; }
+        }), ' ', button('Show', () => { select(o.eid, 'chat'); showTab('graph'); }));
+        card.append(el('span', AI_OBS_LABEL, 'ai-badge'), el('p', o.text), note);
+        extras.append(card);
+        recordsChanged();
+      } else if (e.type === 'consent') consentAsk = e.document;
       else if (e.type === 'notice') extras.append(el('p', e.message, 'warn small'));
       else if (e.type === 'done') {
         ended = true; refs = e.refs ?? {}; draw();
@@ -201,6 +217,18 @@ export function setupChat(pane, { showTab, openConsole }) {
       busy = false;
       input.disabled = false; sendBtn.hidden = false; stopBtn.hidden = true; fresh.disabled = false;
       input.focus();
+      scroll();
+    }
+    // The assistant asked to look at an image the person has not agreed to send: a visible button, never a silent send.
+    if (consentAsk) {
+      const d = consentAsk;
+      const box = el('div', null, 'chat-ack');
+      box.append(el('p', `Send the image "${d.name}" to Anthropic's API (Claude) so the chat can look at it? This is asked separately from reading a document for values. Its description will be an AI observation, not a diagnosis; the radiologist's report stays the authority.`),
+        button('Send this image', async () => {
+          try { await postJson(`/api/documents/${encodeURIComponent(d.id)}/consent`, { consent: true }); box.remove(); turn(`Yes, you may look at the image "${d.name}" (${d.id}).`); }
+          catch (err) { box.append(el('p', err.message, 'err')); }
+        }, ''), ' ', button('Not now', () => box.remove(), 'secondary'));
+      extras.append(box);
       scroll();
     }
     if (proposal) {

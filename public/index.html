@@ -225,6 +225,17 @@
   #tint { position: absolute; left: 10px; bottom: 10px; max-width: 60%; padding: 6px 10px; background: rgb(27 31 37 / .85); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
   #tint .swatch { background: var(--tint); }
   #flash { flex-basis: 100%; margin: 0; padding: 4px 10px; border-radius: 4px; background: rgb(95 208 138 / .15); color: var(--text); font-size: 13px; }
+  fieldset.next { display: grid; gap: 4px; }
+  .ai-badge { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 600; color: #111; background: #c9a0ff; white-space: nowrap; }
+  .chat-obs { border: 1px solid #c9a0ff; border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+  .msg.ai-observed { border-left: 3px solid #c9a0ff; padding-left: 8px; }
+  .outcome.ai { color: #c9a0ff; }
+  .obs-list { margin: 2px 0 0; padding-left: 16px; font-size: 12px; } .obs-list li { margin: 2px 0; }
+  .confirm-split.wide { grid-template-columns: minmax(0, 1fr) minmax(320px, 38%); }
+  .confirm-side img { max-width: 100%; display: block; }
+  .confirm-side pre { max-height: 62vh; overflow: auto; font: 12px/1.4 ui-monospace, Menlo, monospace; border: 1px solid var(--line); padding: 6px; }
+  .confirm-side object { width: 100%; height: 62vh; display: block; border: 1px solid var(--line); }
+  dialog.reading { width: min(420px, 92vw); }
   .flag { font-size: 11px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); white-space: nowrap; }
   .confirm-split { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; min-height: 0; overflow: hidden; }
   .confirm-split .confirm-body { overflow: auto; }
@@ -384,13 +395,18 @@
 <dialog id="doc-dialog" aria-label="Add a document">
   <form>
     <h2 style="margin:0">Add a document</h2>
-    <p class="muted" style="margin:0">The file is copied into the files folder next to your store, on this computer. Nothing is read automatically: you type the values next.</p>
+    <p class="muted" style="margin:0">The file is copied into the files folder next to your store, on this computer. Nothing is read automatically: you choose below.</p>
     <label>Kind<br><select name="kind"></select></label>
     <label>Date on the document<br><input type="date" name="date" required min="1900-01-01"></label>
     <label>File (PDF, JPEG, PNG, WebP or plain text, up to <span class="max-file"></span>)<br><input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.csv,.md,application/pdf,image/jpeg,image/png,image/webp,text/*"></label>
     <label>Text (optional: paste the report, e.g. the radiologist's wording)<br><textarea name="text" maxlength="50000"></textarea></label>
     <label>Body part it shows (optional)<br><input name="part" list="doc-parts" autocomplete="off" maxlength="200" placeholder="e.g. femur"><datalist id="doc-parts"></datalist></label>
-    <label><input type="checkbox" name="addRows" checked> Then add rows by hand from this document</label>
+    <fieldset class="next"><legend>Then</legend>
+      <label><input type="radio" name="next" value="hand" checked> Add rows by hand from this document</label>
+      <label><input type="radio" name="next" value="ai"> Read it with AI (sends it to Anthropic; you check every row before saving)</label>
+      <label><input type="radio" name="next" value="none"> Nothing for now</label>
+      <span class="ai-off muted small" hidden>Reading with AI needs an Anthropic API key (ANTHROPIC_API_KEY in a .env file in the project folder, then restart).</span>
+    </fieldset>
     <p class="err" role="alert"></p>
     <div class="dialog-buttons"><button type="button" class="cancel secondary">Cancel</button><button type="submit">Save document</button></div>
   </form>
@@ -407,9 +423,9 @@
     <label>Birth date<br><input type="date" name="birthDate" required min="1900-01-01"></label>
     <fieldset><legend>Your records</legend>
       <label><input type="radio" name="mode" value="keep" checked> Keep them</label>
-      <label><input type="radio" name="mode" value="reset"> Reset (delete them, your pinned charts and saved hypotheses)</label>
+      <label><input type="radio" name="mode" value="reset"> Reset (delete them, your pinned charts, saved hypotheses and AI observations)</label>
     </fieldset>
-    <label class="reset-confirm" hidden>To delete all your records, documents, pinned charts and saved hypotheses, type <b>delete my records</b>. Their files are deleted from disk too, except those a kept store backup still uses<br><input type="text" name="confirm" autocomplete="off"></label>
+    <label class="reset-confirm" hidden>To delete all your records, documents, pinned charts, saved hypotheses and AI observations, type <b>delete my records</b>. Their files are deleted from disk too, except those a kept store backup still uses<br><input type="text" name="confirm" autocomplete="off"></label>
     <div id="plan" aria-live="polite"></div>
     <p class="err" role="alert"></p>
     <div class="dialog-buttons"><button type="button" class="cancel secondary">Cancel</button><button type="button" class="check secondary">Check</button><button type="submit" disabled>Apply</button></div>

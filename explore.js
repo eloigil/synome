@@ -10,9 +10,10 @@ export const HOPS = 3, MAX_HOPS = 5;
 export const MAX_PATHS = 3000; // paths read per analysis (inside the engine); above it the result says it was capped
 export const TIMEOUT_MS = 5000; // same limit as the console
 // The record kinds read from the person's data. Only Results are evidence (counted, judged); Takings and Episodes are
-// shown as context ("you recorded: …") and never counted. AI observations (a later feature) must stay out unless the
-// user switches them on: they would be added to this list per request, never by default.
+// shown as context ("you recorded: …") and never counted. AI observations of images are never Records: they are added
+// only when the person switches them on (options.observations), after the analysis, as context chips (withObservations).
 export const EVIDENCE_KINDS = ['Result', 'Episode', 'Taking'];
+export const OBSERVATION_RULE = 'An AI observation of an image is shown beside a cause or step on the path (not the item you started from) that is located in, or happens in, the body part it is about or a part containing it; one about the item you started from is shown once, above. It is shown, never counted: it is not one of your results, and not a diagnosis.';
 export const HEADING = 'Possible explanations to discuss with a doctor';
 export const NOTICE = 'AI-drafted, unverified biology. Not medical advice, not a diagnosis.';
 export const ORDER = 'Order: causes with more of your abnormal results on the path (in the direction the path needs) come first; '
@@ -231,7 +232,29 @@ function mixedWords(sorted) {
   return `Paths disagree: ${part('down', down, up)}; ${part('up', up, down)}.`;
 }
 
-// options: { kinds, maxPaths, timeoutMs } (defaults above).
+// AI observations (as of the date) per node: observations ABOUT a Structure that is, or lies WITHIN, a Structure the
+// node is LOCATED_IN / OCCURS_IN. Read-only; changes no ranking.
+function observationsFor(conn, ids, asOf) {
+  if (!ids.length) return new Map();
+  return new Map(conn.query(`UNWIND $ids AS id MATCH (n) WHERE elementId(n) = id
+    MATCH (n)-[:LOCATED_IN|OCCURS_IN]->(:Structure)<-[:WITHIN*0..]-(s:Structure)<-[:ABOUT]-(o:Observation) WHERE o.date <= date($asOf)
+    WITH id, o, collect(DISTINCT s.name)[0] AS part ORDER BY o.date DESC
+    RETURN id, collect({id: o.id, eid: elementId(o), text: o.text, date: toString(o.date), part: part}) AS obs`, { ids: [...new Set(ids)], asOf }).rows.map((r) => [r.id, r.obs]));
+}
+// `ends`: the start node and what it stands for (a marker's measured nodes). They lie on every path, so their
+// observations are shown once (out.observations.start), never on the rows.
+function withObservations(conn, out, nodeIds, ends) {
+  const skip = new Set(ends);
+  const map = observationsFor(conn, [...out.rows.flatMap(nodeIds), ...ends], out.date);
+  const uniq = (list) => [...new Map(list.map((o) => [o.id, o])).values()];
+  for (const r of out.rows) r.observations = uniq(nodeIds(r).filter((id) => !skip.has(id)).flatMap((id) => map.get(id) ?? []));
+  const start = uniq(ends.flatMap((id) => map.get(id) ?? []));
+  out.observations = { included: true, rule: OBSERVATION_RULE, start, count: new Set([...start, ...out.rows.flatMap((r) => r.observations)].map((o) => o.id)).size };
+  return out;
+}
+const endsOf = (conn, eid) => conn.query('MATCH (s) WHERE elementId(s) = $id RETURN [elementId(s)] + [(s)-[:MEASURES]->(m) | elementId(m)] AS ends', { id: eid }).rows[0]?.ends ?? [eid];
+
+// options: { kinds, maxPaths, timeoutMs, observations } (defaults above; observations off).
 export async function whatIf(conn, params, options = {}) {
   const q = prepare(conn, 'whatif', params, options);
   const { s, sign } = q;
@@ -267,7 +290,7 @@ export async function whatIf(conn, params, options = {}) {
   if (out.opposite) parts.splice(0, parts.length, `your records describe the other case (${lc(s.name)} ${stateWord(s.type, -sign)}), so they are shown, not compared`);
   out.summary = !out.rows.length ? `If ${lc(s.name)} were ${stateWord(s.type, sign)}: nothing changes downstream within ${params.hops} step${params.hops === 1 ? '' : 's'}.`
     : `If ${lc(s.name)} ${PRESENCE.has(s.type) ? 'is' : 'were'} ${stateWord(s.type, sign)}: ${plural(out.rows.length, 'expected change', 'expected changes')}, ${parts.join(', ')} (as of ${params.date}).`;
-  return out;
+  return options.observations ? withObservations(conn, out, (r) => [r.id], endsOf(conn, s.eid)) : out;
 }
 
 // ---------- trace back ----------
@@ -306,7 +329,7 @@ const byEvidence = (a, b) => b.support - a.support || (b.own.length > 0) - (a.ow
 const GROUPS = ['supported', 'recorded', 'in-range', 'against', 'no-data'];
 const groupOf = (p) => (p.support ? 'supported' : p.own.length ? 'recorded' : p.counter ? 'against' : p.inRange ? 'in-range' : 'no-data');
 
-// options: { kinds, maxPaths, timeoutMs } (defaults above).
+// options: { kinds, maxPaths, timeoutMs, observations } (defaults above; observations off).
 export async function traceBack(conn, params, options = {}) {
   const q = prepare(conn, 'traceback', params, options);
   const { s, sign } = q;
@@ -324,5 +347,5 @@ export async function traceBack(conn, params, options = {}) {
   const k = out.rows.filter((r) => r.group === 'supported').length;
   out.summary = !out.rows.length ? `The graph links nothing to ${target} within ${params.hops} step${params.hops === 1 ? '' : 's'}.`
     : `The graph links ${out.rows.length} possible cause${out.rows.length === 1 ? '' : 's'} to ${target} within ${params.hops} step${params.hops === 1 ? '' : 's'}; for ${k} of them, at least one of your abnormal results lies on the path (as of ${params.date}).`;
-  return out;
+  return options.observations ? withObservations(conn, out, (r) => r.best.nodes.map((n) => n.id), endsOf(conn, s.eid)) : out;
 }

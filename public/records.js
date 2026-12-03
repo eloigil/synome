@@ -3,8 +3,8 @@
 import { select, selection, explore } from './selection.js';
 import { asOf, recordsChanged, today } from './time.js';
 import { openConfirm } from './confirm.js';
-import { el, getJson, ask, flash } from './util.js';
-import { DOC_KINDS, MAX_FILE, MAX_FILE_TEXT, statusText, valueWithUnit } from './shared.js';
+import { el, getJson, postJson, ask, flash } from './util.js';
+import { DOC_KINDS, MAX_FILE, MAX_FILE_TEXT, AI_OBS_LABEL, statusText, valueWithUnit } from './shared.js';
 
 const SECTIONS = [
   ['result', 'Lab results', ['Date', 'Marker', 'Value', 'Status', 'Range from']],
@@ -20,7 +20,7 @@ function fromDocument(d, documents) {
   const part = d.shows?.[0];
   const report = d.text ?? documents.find((x) => x.id === d.describedBy)?.text ?? null;
   return openConfirm({ rows: [kind === 'finding' && part ? { kind, targetId: part.id, name: part.name } : { kind }], documentId: d.id, defaultDate: d.date,
-    title: `Records from ${d.name}`, sideText: report, intro: 'Type the values from this document; they are linked to it. Nothing is saved until you press Save.' });
+    title: `Records from ${d.name}`, sideText: report, sideDoc: d.path ? d : null, intro: 'Type the values from this document; they are linked to it. Nothing is saved until you press Save.' });
 }
 
 // A saved record back in the confirmation table's input shape, as originally entered.
@@ -31,8 +31,54 @@ const asInput = (r) => ({
   text: r.text, note: r.note, originalText: r.originalText,
 });
 
+// The stored file and text to show beside the table (an X-ray report's image too).
+const sideOf = (d, documents) => ({ sideDoc: d.path ? d : documents.find((x) => x.id === d.describes) ?? null,
+  sideText: d.text ?? documents.find((x) => x.id === d.describedBy)?.text ?? null });
+
 export function setupRecords(pane, { showTab, docDialog }) {
   let data = { records: [], documents: [] };
+  let aiOn = null; // whether the server has an API key (null until known)
+  getJson('/api/ai').catch(() => ({ available: false })).then((a) => { aiOn = !!a.available; render(); applyAiOff(); });
+  const readable = (d) => d.kind !== 'xray-image' && (d.path || d.text);
+
+  // Read a stored document with AI: say what is sent and confirm (first time for this document), send with consent,
+  // then open the confirmation table with the rows and the document beside it. Nothing is saved before Save.
+  let reading = false;
+  async function readWithAi(d, documents = data.documents) {
+    if (reading) return flash('Another document is being read. Wait for it, or cancel it.');
+    const first = !d.aiReadConsentAt; // consent to read it; showing an image to the chat is asked for separately
+    const ok = await ask(first ? 'Send this document to Anthropic?' : 'Read this document again?', [d.name,
+      first ? 'To read it, Synome sends this document\'s content (the file and any pasted text) to Anthropic\'s API (Claude), with your sex, birth date and the document\'s date. Anthropic processes it to answer; nothing else from your records is sent.'
+        : 'Its content is sent to Anthropic\'s API (Claude) again, as when you first read it.',
+      'The AI only transcribes what is written; it does not interpret or diagnose. You check every row against the document before anything is saved.'], first ? 'Send and read' : 'Read again');
+    if (!ok) return;
+    reading = true;
+    const box = el('dialog', null, 'reading');
+    const stop = el('button', 'Cancel', 'secondary');
+    stop.type = 'button';
+    stop.addEventListener('click', () => { stop.disabled = true; postJson('/api/extract/stop', {}).catch(() => {}); });
+    box.addEventListener('cancel', (e) => e.preventDefault());
+    box.append(el('h2', 'Reading with AI…'), el('p', `${d.name}. This can take a minute.`, 'muted'), stop);
+    document.body.append(box);
+    box.showModal();
+    let r = null;
+    try { r = await postJson(`/api/documents/${encodeURIComponent(d.id)}/extract`, { consent: true }); }
+    catch (err) {
+      if (err.status === 499) flash('Cancelled: nothing was read.');
+      else await ask('Could not read the document', [err.message, 'You can still type the values by hand ("Add rows from it").'], 'OK');
+    } finally { box.close(); box.remove(); reading = false; }
+    if (!r) return;
+    recordsChanged(); // "read with AI on …"
+    const kept = r.rows.filter((x) => x.notInGraph).length, check = r.rows.filter((x) => x.include === false && !x.notInGraph).length;
+    flash(`Read ${d.name} with AI: ${r.rows.length} row${r.rows.length === 1 ? '' : 's'} to check.`);
+    if (!r.rows.length) return ask('Nothing to read', ['The AI found no results, medicines, symptoms, conditions or findings written on this document.', 'You can still type rows by hand.'], 'OK');
+    const side = sideOf(d, documents);
+    await openConfirm({ rows: r.rows, documentId: d.id, defaultDate: d.date, title: `Check what the AI read from ${d.name}`, ...side,
+      intro: `The AI (${r.model}) transcribed these rows. Check every value, unit, range and date against the document${side.sideDoc?.path || side.sideText ? ' on the right' : ''}. Nothing is saved until you press Save; only ticked rows are saved.`
+        + `${check ? ` ${check} row${check === 1 ? ' starts' : 's start'} unticked: a date or a statement to check (see the note under ${check === 1 ? 'it' : 'each'}).` : ''}`
+        + `${kept ? ` ${kept} row${kept === 1 ? ' is' : 's are'} not in the graph yet and cannot be saved for now: kept visible, unticked.` : ''}`
+        + `${r.dropped ? ` ${r.dropped} statement${r.dropped === 1 ? '' : 's'} the document gives as absent or denied ${r.dropped === 1 ? 'was' : 'were'} left out.` : ''}` });
+  }
 
   const button = (text, action, cls = 'chip') => {
     const b = el('button', text, cls);
@@ -64,7 +110,8 @@ export function setupRecords(pane, { showTab, docDialog }) {
 
   async function removeDocument(d) {
     const linked = d.records.length ? `${d.records.length} record(s) came from it: ${d.records.slice(0, 5).join('; ')}${d.records.length > 5 ? '…' : ''}. They stay; only their link to this document is removed.` : 'No records came from it.';
-    const ok = await ask('Delete this document?', [d.name, linked, d.path ? 'Its file is deleted from disk too, unless another document or one of the last 3 store backups still uses it.' : null, 'This cannot be undone.']);
+    const obs = d.observations?.length ? `Its ${d.observations.length} AI observation${d.observations.length === 1 ? ' is' : 's are'} deleted too.` : null;
+    const ok = await ask('Delete this document?', [d.name, linked, obs, d.path ? 'Its file is deleted from disk too, unless another document or one of the last 3 store backups still uses it.' : null, 'This cannot be undone.']);
     if (!ok) return;
     try {
       const r = await getJson(`/api/documents/${encodeURIComponent(d.id)}`, { method: 'DELETE' });
@@ -132,6 +179,7 @@ export function setupRecords(pane, { showTab, docDialog }) {
     }
     const s = el('section');
     s.append(el('h3', `Documents (${data.documents.length})`));
+    if (data.documents.length && aiOn === false) s.append(el('p', 'Reading documents with AI is off: it needs an Anthropic API key (ANTHROPIC_API_KEY in a .env file in the project folder, then restart Synome). Typing rows by hand works as before.', 'muted small'));
     if (!data.documents.length) s.append(el('p', 'None yet. Add a lab report, a medication list, a note or an X-ray with its report.', 'muted'));
     else {
       const table = el('table', null, 'list');
@@ -143,6 +191,21 @@ export function setupRecords(pane, { showTab, docDialog }) {
         if (later(d)) row.className = 'later';
         const name = el('td', d.originalName ?? '');
         if (d.text) { const det = el('details'); det.append(el('summary', d.kind === 'xray-report' ? 'Report text' : 'Text'), el('p', d.text, 'doc-text')); name.append(det); }
+        if (d.readByAi) name.append(el('div', `Read with AI on ${String(d.readAt).slice(0, 10)}${d.readModel ? ` (${d.readModel})` : ''}`, 'muted small'));
+        // AI observations of this image (saved by the chat): labelled, deletable.
+        if (d.observations?.length) {
+          const ul = el('ul', null, 'obs-list');
+          for (const o of d.observations) {
+            const li = el('li');
+            li.append(el('span', AI_OBS_LABEL, 'ai-badge'), ' ', button(o.text, () => goTo(o.eid), 'link'), ' ',
+              el('span', `(${o.createdAt.slice(0, 10)})`, 'muted'), ' ', button('Delete', async () => {
+                if (!(await ask('Delete this AI observation?', [o.text]))) return;
+                try { await getJson(`/api/observations/${encodeURIComponent(o.id)}`, { method: 'DELETE' }); recordsChanged(); } catch (err) { alertLine(err.message); }
+              }));
+            ul.append(li);
+          }
+          name.append(ul);
+        }
         const part = el('td');
         for (const p of d.shows) part.append(button(p.name, () => goTo(p.id), 'link'), ' ');
         const actions = el('td', null, 'actions');
@@ -154,6 +217,11 @@ export function setupRecords(pane, { showTab, docDialog }) {
           down.href = open.href + '?download=1';
           down.setAttribute('download', '');
           actions.append(open, ' ', down, ' ');
+        }
+        if (readable(d)) {
+          const b = button(d.readByAi ? 'Read again' : 'Read with AI', () => readWithAi(d));
+          if (!aiOn) { b.disabled = true; b.title = 'Needs an Anthropic API key in .env (see the note above the documents).'; }
+          actions.append(b, ' ');
         }
         actions.append(button('Add rows from it', () => fromDocument(d, data.documents)), ' ', button('Delete', () => removeDocument(d)));
         row.append(el('td', d.date), el('td', DOC_KINDS[d.kind] ?? d.kind), name, part, el('td', String(d.records.length)), actions);
@@ -177,6 +245,8 @@ export function setupRecords(pane, { showTab, docDialog }) {
   form.kind.replaceChildren(...Object.entries(DOC_KINDS).map(([v, label]) => { const o = el('option', v === 'xray-image' ? 'X-ray image (with its report)' : label); o.value = v; return o; }));
   docDialog.querySelector('.max-file').textContent = MAX_FILE_TEXT;
   const error = docDialog.querySelector('.err');
+  const aiRadio = form.querySelector('input[name=next][value=ai]');
+  const applyAiOff = () => { aiRadio.disabled = !aiOn; docDialog.querySelector('.ai-off').hidden = !!aiOn; };
   const partInput = form.part, partList = docDialog.querySelector('datalist');
   let parts = new Map(), partTimer = 0;
   partInput.addEventListener('input', () => {
@@ -198,6 +268,7 @@ export function setupRecords(pane, { showTab, docDialog }) {
     form.date.max = today();
     form.date.value = today();
     parts = new Map();
+    applyAiOff();
     // Offer the body part selected now.
     if (selection.id) {
       try {
@@ -231,7 +302,12 @@ export function setupRecords(pane, { showTab, docDialog }) {
       showTab('records');
       const doc = documents.find((x) => x.kind !== 'xray-report') ?? documents[0];
       flash(`Saved ${documents.map((x) => x.name).join(' and ')}.`);
-      if (form.addRows.checked) fromDocument(doc, documents);
+      const next = form.next.value;
+      // An X-ray image is not read for values: its written report is.
+      const readable1 = documents.find((x) => readable(x));
+      if (next === 'ai' && readable1) readWithAi(readable1, documents);
+      else if (next === 'ai') flash('An X-ray image is not read for values: add its written report (paste the text) to read it with AI, or ask the chat about the image.');
+      else if (next === 'hand') fromDocument(doc, documents);
     } catch (err) {
       error.textContent = err.message;
     } finally {
