@@ -12,6 +12,7 @@ import { own } from './public/shared.js';
 import { whatIf, traceBack, readParams } from './explore.js';
 import { createChat, anthropicClient, listHypotheses, deleteHypothesis, listObservations, deleteObservation, MODEL, MAX_MESSAGE } from './chat.js';
 import { createExtractor } from './extract.js';
+import { createGrower, listAdded, removeAdded, sweepOrphanRanges } from './grow.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
@@ -92,7 +93,7 @@ export function createServer(storePath, options = {}) {
   let conn = db?.connect() ?? null;
   // Stores built before an index or the knowledge layer existed, or with an older seed, are brought up to date.
   // A refreshed seed may have new ranges: results judged against the graph are re-judged in the same transaction.
-  if (conn) { ensureIndexes(conn); ensureKnowledge(conn, recomputeStatuses); }
+  if (conn) { ensureIndexes(conn); ensureKnowledge(conn, recomputeStatuses); sweepOrphanRanges(conn); }
   let consoleConn = null, consoleBusy = false; // the console gets its own connection (own transaction and timeout)
   // What if and trace-back too (queryAsync with a timeout), one at a time on that connection.
   let analysisConn = null, analysisQueue = Promise.resolve(), analyses = 0;
@@ -114,7 +115,8 @@ export function createServer(storePath, options = {}) {
     }
   }
   const client = Object.hasOwn(options, 'chatClient') ? options.chatClient : anthropicClient();
-  const chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse, storePath } }) : null;
+  const grower = client ? createGrower({ client, deps: { conn: () => conn } }) : null;
+  const chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse, storePath, grow: (body, opts) => grower.grow(body, opts) } }) : null;
   const extractor = client ? createExtractor({ client, deps: { conn: () => conn, storePath } }) : null;
 
   // Requiring JSON forces a CORS preflight, so other websites cannot post here.
@@ -122,9 +124,9 @@ export function createServer(storePath, options = {}) {
 
   // Known routes and their methods: anything else is 404, a wrong method 405.
   const methods = (p) => (p === '/api/profile' || p === '/api/records' ? ['GET', 'POST']
-    : ['/api/chat', '/api/chat/ack', '/api/chat/stop', '/api/chat/reset', '/api/extract/stop'].includes(p) || /^\/api\/documents\/[^/]+\/(extract|consent)$/.test(p) ? ['POST']
+    : ['/api/chat', '/api/chat/ack', '/api/chat/stop', '/api/chat/reset', '/api/extract/stop', '/api/grow', '/api/grow/stop', '/api/knowledge/remove'].includes(p) || /^\/api\/documents\/[^/]+\/(extract|consent)$/.test(p) ? ['POST']
     : /^\/api\/(hypotheses|observations)\/[^/]+$/.test(p) ? ['DELETE']
-    : ['/api/ai', '/api/hypotheses', '/api/observations'].includes(p) ? ['GET']
+    : ['/api/ai', '/api/hypotheses', '/api/observations', '/api/knowledge/added'].includes(p) ? ['GET']
     : ['/api/query', '/api/records/preview', '/api/documents', '/api/profile/change', '/api/charts'].includes(p) ? ['POST']
     : /^\/api\/(records|documents)\/[^/]+$/.test(p) ? ['DELETE']
     : /^\/api\/charts\/[^/]+$/.test(p) ? ['PATCH', 'DELETE']
@@ -159,8 +161,8 @@ export function createServer(storePath, options = {}) {
     // Whether the chat can be used: never the key itself.
     if (pathname === '/api/ai') return send(res, 200, { available: !!chat, model: MODEL, ...(chat ? chat.info() : {}) });
     const reading = pathname === '/api/extract/stop' || /^\/api\/documents\/[^/]+\/(extract|consent)$/.test(pathname);
-    if ((pathname.startsWith('/api/chat') || reading) && !chat) {
-      const what = reading ? 'Reading documents with AI' : 'The chat';
+    if ((pathname.startsWith('/api/chat') || pathname.startsWith('/api/grow') || reading) && !chat) {
+      const what = reading ? 'Reading documents with AI' : pathname.startsWith('/api/grow') ? 'Adding knowledge with AI' : 'The chat';
       return send(res, 503, { error: `${what} needs an Anthropic API key. Put ANTHROPIC_API_KEY=… in a file named .env in the project folder, then restart Synome.`, code: 'no-key' });
     }
     if (!conn || !getProfile(conn)) return send(res, 409, { error: 'No profile yet.' });
@@ -265,10 +267,10 @@ export function createServer(storePath, options = {}) {
       // Everything that can refuse the change is checked first: a refused change makes no backup.
       checkProfileChange(conn, profile, body.mode, body.confirm, { typed: true });
       if (isNoChange(conn, profile, body.mode)) return send(res, 200, { profile, unchanged: true });
-      if (consoleBusy || analyses || chat?.info().busy || extractor?.busy()) return send(res, 503, { error: 'A query is running; try again in a moment.' });
+      if (consoleBusy || analyses || chat?.info().busy || extractor?.busy() || grower?.busy()) return send(res, 503, { error: 'A query is running; try again in a moment.' });
       // Then the backup; a change that still fails rolls back, and the backup is there either way.
       const backup = backupStore(db, conn, storePath);
-      const result = changeProfile(conn, storePath, profile, body.mode);
+      const result = changeProfile(conn, storePath, profile, body.mode, null, { dropAdded: body.mode === 'reset' && body.dropAdded === true });
       return send(res, 200, { ...result, backup });
     }
     if (pathname === '/api/query') {
@@ -280,6 +282,18 @@ export function createServer(storePath, options = {}) {
         if (err.status) return send(res, err.status, { error: err.message, code: err.code ?? null });
         throw err;
       }
+    }
+    // ---------- knowledge added by AI (grow.js): add, list, remove ----------
+    if (pathname === '/api/grow') {
+      const body = await json(req, 4000);
+      res.on('close', () => { if (!res.writableFinished) grower.stop(); }); // a closed connection cancels the request
+      return send(res, 200, await grower.grow(body));
+    }
+    if (pathname === '/api/grow/stop') { await json(req); return send(res, 200, { stopped: grower.stop() }); }
+    if (pathname === '/api/knowledge/added') return send(res, 200, listAdded(conn));
+    if (pathname === '/api/knowledge/remove') {
+      if (grower?.busy()) return send(res, 409, { error: 'Knowledge is being added right now. Wait for it, then remove.' });
+      return send(res, 200, removeAdded(conn, await json(req)));
     }
     // ---------- hypotheses (saved by the chat; the user can delete them) ----------
     if (pathname === '/api/hypotheses') return send(res, 200, { hypotheses: listHypotheses(conn) });
@@ -309,7 +323,7 @@ export function createServer(storePath, options = {}) {
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
       res.on('close', () => { if (!res.writableFinished) chat.stop(); });
       const emit = (ev) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(ev) + '\n'); };
-      await chat.send({ text, selection: body.selection ?? null, asOf: body.asOf ?? today(), outcome: body.outcome ?? null }, emit);
+      await chat.send({ text, selection: body.selection ?? null, asOf: body.asOf ?? today(), outcome: body.outcome ?? null, webSearch: body.webSearch !== false }, emit);
       return res.end();
     }
   }

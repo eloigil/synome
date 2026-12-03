@@ -22,11 +22,12 @@ import { processes, molecules } from './seed/physiology.js';
 import markers from './seed/markers.js';
 import { conditions, symptoms, medications } from './seed/clinical.js';
 import causal, { loops } from './seed/causal.js';
+import { AI_ADDED, isAiAdded } from './public/shared.js';
 
 export const LABELS = { system: 'System', process: 'Process', marker: 'Marker', molecule: 'Molecule', condition: 'Condition', symptom: 'Symptom', medication: 'Medication' };
 // Gene is part of the model (indexed, searchable) but has no nodes in the seed.
 export const KNOWLEDGE_LABELS = [...Object.values(LABELS), 'Gene'];
-const CAUSAL = new Set(['Process', 'Molecule', 'Marker', 'Condition', 'Symptom', 'Medication']);
+export const CAUSAL = new Set(['Process', 'Molecule', 'Marker', 'Condition', 'Symptom', 'Medication']);
 // Non-causal link types: which labels they start from and may point to.
 export const LINKS = {
   INCLUDES: { from: ['System'], to: ['Structure', 'Process'] },
@@ -36,6 +37,7 @@ export const LINKS = {
   MEASURES: { from: ['Marker'], to: ['Molecule', 'Process'] },
   TARGETS: { from: ['Medication'], to: ['Molecule', 'Process'] },
   TREATS: { from: ['Medication'], to: ['Condition'] },
+  ENCODES: { from: ['Gene'], to: ['Molecule'] }, // genes are added on demand only (grow.js), never seeded
 };
 const NODE_KEYS = new Set(['id', 'name', 'description', 'aliases', 'sex', 'unit', 'panel', 'alt', 'ranges', 'class', ...Object.keys(LINKS)]);
 
@@ -63,13 +65,15 @@ export function ageOn(birthDate, date) {
   return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
 }
 
-// The one band that applies to this sex and age, or null. Bands never overlap (checked at load).
+// The one band that applies to this sex and age, or null. Seed bands never overlap (checked at load). A band added by
+// an AI lookup (source 'ai') applies only where no seed band does: the seed always outranks it.
 export function pickRange(ranges, sex, age) {
   const fits = ranges.filter((r) => (r.sex === sex || r.sex === 'any') && age >= r.ageMin && (r.ageMax == null || age < r.ageMax));
-  return fits.find((r) => r.sex === sex) ?? fits[0] ?? null;
+  const pick = (list) => list.find((r) => r.sex === sex) ?? list[0] ?? null;
+  return pick(fits.filter((r) => !isAiAdded(r))) ?? pick(fits.filter(isAiAdded));
 }
 
-const overlaps = (a, b) => (a.sex === b.sex || a.sex === 'any' || b.sex === 'any')
+export const overlaps = (a, b) => (a.sex === b.sex || a.sex === 'any' || b.sex === 'any')
   && a.ageMin < (b.ageMax ?? Infinity) && b.ageMin < (a.ageMax ?? Infinity);
 
 // Check the seed against one store's anatomy and turn it into rows. `structures` maps Structure.fma to
@@ -266,7 +270,70 @@ export function replaceKnowledge(conn, sex) {
   const lost = ids.filter((id) => !now.has(id));
   if (lost.length) throw new Error(`Refreshing the knowledge seed would orphan links to: ${lost.join(', ')}. Keep these ids in the seed.`);
   createLinks(conn, kept.map((k) => ({ type: k.type, props: k.props, a: k.aSeed ? now.get(k.aSeed) : k.aEid, b: k.bSeed ? now.get(k.bSeed) : k.bEid })));
+  mergeIntoSeed(conn);
+  dropShadowedRanges(conn);
+  // AI-added nodes for one sex are flagged like seed items when the body is the other sex (after a sex change).
+  conn.query(`MATCH (n) WHERE ${AI_ADDED('n')} AND n.sex IS NOT NULL SET n.otherSex = CASE WHEN n.sex <> $sex THEN true ELSE null END`, { sex });
   conn.query('MATCH (p:Profile) SET p.seedVersion = $v', { v: SEED_VERSION });
+}
+
+// A name compared loosely, for spotting the same thing twice: case, accents, spaces, hyphens and punctuation, a plural
+// "s", and British / American spellings (haemoglobin / hemoglobin, oesophagus, tumour, centre, -ise / -ize, sulph-).
+export const nameKey = (s) => String(s ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/ae|oe/g, 'e').replace(/our\b/g, 'or').replace(/([bt])re\b/g, '$1er').replace(/is(e|ed|es|ation|ing)\b/g, 'iz$1').replace(/ph/g, 'f')
+  .replace(/[^a-z0-9]/g, '').replace(/(.{3,})s$/, '$1');
+
+// The seed wins: an AI-added band on a seed marker that overlaps one of the marker's seed bands (same sex scope or
+// 'any') is dropped. Callers re-judge results afterwards. No transaction.
+function dropShadowedRanges(conn) {
+  const rows = conn.query(`MATCH (m:Marker)-[:HAS_RANGE]->(x:Range) WHERE ${AI_ADDED('x')}
+    MATCH (m)-[:HAS_RANGE]->(s:Range) WHERE s.source = 'seed'
+    RETURN elementId(x) AS x, x {.sex, .ageMin, .ageMax} AS a, collect(s {.sex, .ageMin, .ageMax}) AS seed`).rows;
+  const gone = rows.filter((r) => r.seed.some((b) => overlaps(r.a, b))).map((r) => r.x);
+  if (gone.length) conn.query('UNWIND $g AS g MATCH (x:Range) WHERE elementId(x) = g DETACH DELETE x', { g: gone });
+}
+
+// The seed wins: an AI-added node (grow.js) whose id, or name / alias of the same kind, now exists in the seed is merged
+// into the seed node: its links (records, charts, other AI-added links) move over, unless the seed node already has the
+// same link or one of the opposite sign; its AI-added ranges are dropped (the seed's ranges apply). No transaction.
+function mergeIntoSeed(conn) {
+  const ai = conn.query(`MATCH (a) WHERE ${AI_ADDED('a')} AND NOT a:Range RETURN elementId(a) AS eid, a.id AS id, labels(a)[0] AS label, a.name AS name, a.aliases AS aliases`).rows;
+  if (!ai.length) return;
+  const group = (l) => (l === 'Symptom' || l === 'Condition' ? 'Symptom|Condition' : l); // one name space, as in grow.js
+  const seed = conn.query("MATCH (s) WHERE s.source = 'seed' AND s.id IS NOT NULL AND NOT s:Range RETURN elementId(s) AS eid, s.id AS id, labels(s)[0] AS label, s.name AS name, s.aliases AS aliases").rows;
+  const byId = new Map(seed.map((s) => [s.id, s])), byKey = new Map();
+  for (const s of seed) for (const n of [s.name, ...(s.aliases ?? [])]) byKey.set(`${group(s.label)}|${nameKey(n)}`, s);
+  for (const a of ai) {
+    const s = (byId.get(a.id)?.label === a.label ? byId.get(a.id) : null) ?? [a.name, ...(a.aliases ?? [])].map((n) => byKey.get(`${group(a.label)}|${nameKey(n)}`)).find(Boolean);
+    if (!s) continue;
+    const rels = conn.query(`MATCH (a)-[r]-(o) WHERE elementId(a) = $a RETURN type(r) AS type, properties(r) AS props, startNode(r) = a AS out, elementId(o) AS o, o:Range AS range`, { a: a.eid }).rows;
+    for (const r of rels) {
+      if (r.range) { conn.query('MATCH (x:Range) WHERE elementId(x) = $x DETACH DELETE x', { x: r.o }); continue; }
+      if (r.o === s.eid) continue;
+      const [from, to] = r.out ? [s.eid, r.o] : [r.o, s.eid];
+      const have = conn.query('MATCH (x)-[y]->(z) WHERE elementId(x) = $f AND elementId(z) = $t RETURN collect(type(y)) AS t', { f: from, t: to }).rows[0].t;
+      const opposite = { RAISES: 'LOWERS', LOWERS: 'RAISES' }[r.type];
+      if (have.includes(r.type) || (opposite && have.includes(opposite))) continue;
+      createLinks(conn, [{ a: from, b: to, type: r.type, props: r.props }]);
+    }
+    conn.query('MATCH (a) WHERE elementId(a) = $a DETACH DELETE a', { a: a.eid });
+  }
+}
+
+// A seed item of the other sex that a document names (PSA in a female store): loaded like the seed loads such items for
+// earlier records (flagged otherSex, with its ranges, no links), so the row can be saved and is flagged. No transaction.
+// Returns the element id, or null when `id` is not such an item.
+export function loadOtherSex(conn, sex, id) {
+  const structures = new Map(conn.query('MATCH (s:Structure) RETURN s.fma AS fma, s.name AS name, elementId(s) AS eid').rows.map((r) => [r.fma, r]));
+  const { nodes, ranges } = compileSeed(sex, structures, SEED, new Set([id]));
+  const n = nodes.find((x) => x.id === id && x.otherSex);
+  if (!n) return null;
+  const have = conn.query("MATCH (x {id: $id}) WHERE x.source = 'seed' RETURN elementId(x) AS e", { id }).rows[0]?.e;
+  if (have) return have;
+  const eid = conn.query(`CREATE (n:${labelOf(id)}) SET n = $row RETURN elementId(n) AS e`, { row: nodeRow(n) }).rows[0].e;
+  conn.query(`UNWIND $rows AS r MATCH (m) WHERE elementId(m) = $m CREATE (m)-[:HAS_RANGE {source: 'seed'}]->(x:Range) SET x = r`,
+    { m: eid, rows: ranges.filter((r) => r.marker === id).map(({ marker, ...props }) => ({ ...props, source: 'seed' })) });
+  return eid;
 }
 
 // At startup: stores built before this layer, or with an older seed, get the current one. `after`: see refreshKnowledge.
@@ -284,7 +351,7 @@ export function ensureKnowledge(conn, after = null) {
 // Every band of a marker (by stable id or element id) and the one that applies to this profile on `date`.
 export function markerRanges(conn, { id, eid }, profile, date = new Date().toLocaleDateString('en-CA')) {
   const ranges = conn.query(`MATCH (m:Marker)-[:HAS_RANGE]->(r:Range) WHERE m.id = $id OR elementId(m) = $eid
-    RETURN r {.name, .sex, .ageMin, .ageMax, .low, .high, .unit} AS r ORDER BY r.sex, r.ageMin`, { id: id ?? null, eid: eid ?? null }).rows.map((x) => x.r);
+    RETURN r {.id, .name, .sex, .ageMin, .ageMax, .low, .high, .unit, .source, .run, .withNewTest, .sources, .sourceTitles, .reason} AS r ORDER BY r.sex, r.ageMin`, { id: id ?? null, eid: eid ?? null }).rows.map((x) => x.r);
   const age = profile ? ageOn(profile.birthDate, date) : null;
   return { age, applicable: profile ? pickRange(ranges, profile.sex, age) : null, all: ranges };
 }

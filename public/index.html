@@ -226,6 +226,16 @@
   #tint .swatch { background: var(--tint); }
   #flash { flex-basis: 100%; margin: 0; padding: 4px 10px; border-radius: 4px; background: rgb(95 208 138 / .15); color: var(--text); font-size: 13px; }
   fieldset.next { display: grid; gap: 4px; }
+  /* Knowledge added by AI on demand (grow.js): distinct from the seed's "AI-drafted" badge and from "Your data". */
+  .ai-added { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 600; color: #0d2b25; background: #7ee0c3; white-space: nowrap; vertical-align: 1px; }
+  #legend .ai-legend { color: #7ee0c3; }
+  :is(#graph, .chain) circle.ai-node { stroke: #7ee0c3; stroke-width: 3; stroke-dasharray: 2 2; }
+  :is(#graph, .chain) .edge.ai-link { stroke-dasharray: 2 3; }
+  .grow-controls { margin: 4px 0; } .grow-controls p { margin: 2px 0 0; } .grow-controls input[type=text] { font: inherit; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: min(320px, 100%); margin: 0 6px 4px 0; }
+  #details details.expand { margin: 10px 0 2px; } #details details.expand summary { cursor: pointer; font-weight: 600; }
+  dialog.grow-run { width: min(640px, 94vw); max-height: 88vh; overflow: auto; } dialog.grow-run h2 { margin: 0 0 6px; font-size: 17px; } dialog.grow-run h3 { margin: 12px 0 2px; font-size: 14px; }
+  dialog.grow-run ul { margin: 0; padding-left: 18px; } dialog.grow-run li { margin: 4px 0; } dialog.grow-run .how { color: var(--muted); font-size: 12px; }
+  dialog.grow-run a, #details a, .hyps a { color: var(--user); }
   .ai-badge { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 600; color: #111; background: #c9a0ff; white-space: nowrap; }
   .chat-obs { border: 1px solid #c9a0ff; border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
   .msg.ai-observed { border-left: 3px solid #c9a0ff; padding-left: 8px; }
@@ -282,6 +292,8 @@
   .chart .row-label { fill: var(--text); font-size: 12px; }
   .chart .band { fill: var(--raises); fill-opacity: .14; }
   .chart .band.report { fill-opacity: .1; }
+  .chart .band-edge.ai { stroke: #7ee0c3; stroke-opacity: 1; stroke-dasharray: 2 2; stroke-width: 1.5; }
+  .key.band.ai { border-top: 1.5px dotted #7ee0c3; border-bottom: 1.5px dotted #7ee0c3; }
   .chart .band-edge { stroke: var(--raises); stroke-opacity: .45; stroke-width: 1; }
   .chart .band-edge.report { stroke-opacity: .9; stroke-dasharray: 5 3; stroke-width: 1.5; }
   .chart .note-plate { fill: var(--panel); fill-opacity: .9; }
@@ -425,6 +437,7 @@
       <label><input type="radio" name="mode" value="keep" checked> Keep them</label>
       <label><input type="radio" name="mode" value="reset"> Reset (delete them, your pinned charts, saved hypotheses and AI observations)</label>
     </fieldset>
+    <label class="reset-confirm" hidden><input type="checkbox" name="dropAdded"> Also delete the knowledge added by AI (nodes, links and ranges labelled AI-added). Unticked, it is kept.</label>
     <label class="reset-confirm" hidden>To delete all your records, documents, pinned charts, saved hypotheses and AI observations, type <b>delete my records</b>. Their files are deleted from disk too, except those a kept store backup still uses<br><input type="text" name="confirm" autocomplete="off"></label>
     <div id="plan" aria-live="polite"></div>
     <p class="err" role="alert"></p>

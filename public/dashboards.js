@@ -76,6 +76,7 @@ export function setupDashboards(root, { showView }) {
     for (const st of ['normal', 'low', 'high', 'unknown']) item(st, `${STATUS_WORDS[st]} (${STATUS_SHAPE[st]})`);
     item('band', 'Range from the graph (after the last result: current range for your age)');
     item('band report', 'Range printed on your report');
+    item('band ai', 'Range added by an AI lookup (AI-added, dotted edge)');
     item('asof', 'As-of date (click or drag under a chart to move it)');
     return l;
   }

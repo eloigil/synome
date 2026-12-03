@@ -5,6 +5,7 @@ import { selection, select, explore } from './selection.js';
 import { asOf, today } from './time.js';
 import { el, getJson } from './util.js';
 import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES, AI_OBS_LABEL } from './shared.js';
+import { badge, growControls, runGrowth, showRun, removeItem, provenance, sourceLinks, isAiAdded } from './grow.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const PER_GROUP = 8; // drawn per group; the rest sit behind a "+k more" node
@@ -28,7 +29,7 @@ const NAMES = {
   RAISES: ['Raises ↑', 'Raised by ↑'], LOWERS: ['Lowers ↓', 'Lowered by ↓'],
   MEASURES: ['Measures', 'Measured by'], PRODUCED_BY: ['Made in', 'Makes'], OCCURS_IN: ['Happens in', 'Place of'],
   LOCATED_IN: ['Located in', 'Affected by'], INCLUDES: ['Includes', 'Part of system'], TARGETS: ['Acts on', 'Targeted by'],
-  TREATS: ['Treats', 'Treated by'], HAS_RANGE: ['Normal range', 'Range of'],
+  TREATS: ['Treats', 'Treated by'], HAS_RANGE: ['Normal range', 'Range of'], ENCODES: ['Encodes', 'Encoded by gene'],
   OF: ['About', 'Your records'], FROM: ['From document', 'Records from it'], DESCRIBES: ['Describes', 'Described by'], SHOWS: ['Shows', 'In your documents and charts'],
 };
 // Plain labels for the properties of personal records and documents.
@@ -63,7 +64,8 @@ function svg(tag, attrs, parent) {
 // A causal path as a left-to-right chain: nodes with their direction (↑ / ↓) and signed, labelled arrows between
 // them. `nodes`: [{ id, name, type, note }] (note: "taken", "↓", …), `links`: ['raises' | 'lowers', …] (one fewer).
 // Clicking a node calls onPick(id). Labels alternate above and below, so long names have room.
-export function drawChain(box, nodes, links, onPick) {
+// `aiLinks`: per link, whether it was added by AI (drawn dotted); a node with `ai` gets the AI-added ring.
+export function drawChain(box, nodes, links, onPick, aiLinks = []) {
   const W = Math.max(box.clientWidth || box.parentElement?.clientWidth || 0, 320), H = 150, R = 9; // drawn while still hidden: the parent's width
   const gap = (W - 80) / Math.max(nodes.length - 1, 1);
   const chars = Math.max(10, Math.floor((nodes.length > 2 ? gap * 1.9 : W / 2) / 7.2));
@@ -75,18 +77,18 @@ export function drawChain(box, nodes, links, onPick) {
   }
   const x = (i) => (nodes.length === 1 ? W / 2 : 40 + i * gap), y = H / 2;
   links.forEach((sign, i) => {
-    svg('line', { x1: x(i) + R + 2, y1: y, x2: x(i + 1) - R - 3, y2: y, class: `edge ${sign}`, 'marker-end': `url(#chain-${sign})` }, root);
+    svg('line', { x1: x(i) + R + 2, y1: y, x2: x(i + 1) - R - 3, y2: y, class: `edge ${sign}${aiLinks[i] ? ' ai-link' : ''}`, 'marker-end': `url(#chain-${sign})` }, root);
     svg('text', { x: (x(i) + x(i + 1)) / 2, y: y + (i % 2 ? -8 : 16), class: `edge-label ${sign}`, 'text-anchor': 'middle' }, root).textContent = sign;
   });
   nodes.forEach((n, i) => {
     const g = svg('g', { class: 'nb', transform: `translate(${x(i)},${y})` }, root);
-    svg('circle', { r: R, fill: labelColor(n.type ?? 'Node') }, g);
+    svg('circle', { r: R, fill: labelColor(n.type ?? 'Node'), ...(n.ai && { class: 'ai-node' }) }, g);
     const up = i % 2 === 0;
     const anchor = nodes.length > 1 && i === 0 ? 'start' : nodes.length > 1 && i === nodes.length - 1 ? 'end' : 'middle';
     const dx = anchor === 'start' ? -R : anchor === 'end' ? R : 0;
     svg('text', { x: dx, y: up ? -30 : 42, 'text-anchor': anchor }, g).textContent = short(n.name, chars);
     if (n.note) svg('text', { x: dx, y: up ? -14 : 58, 'text-anchor': anchor, class: 'edge-label' }, g).textContent = n.note;
-    svg('title', {}, g).textContent = `${n.name} (${n.type})${n.note ? ': ' + n.note : ''}`;
+    svg('title', {}, g).textContent = `${n.name} (${n.type}${n.ai ? ', AI-added' : ''})${n.note ? ': ' + n.note : ''}`;
     g.setAttribute('tabindex', '0');
     g.setAttribute('role', 'button');
     g.setAttribute('aria-label', `Show ${n.name} in the graph`);
@@ -140,6 +142,8 @@ export function showGraph(svgBox, legend, details) {
       if (g.total > Math.min(per, g.nodes.length)) slots.push({ g, more: g.total - Math.min(per, g.nodes.length) });
     }
     const seen = new Set([node.labels[0]]);
+    const isAi = isAiAdded;
+    let anyAi = isAi(node.properties);
     const R = 9;
     slots.forEach((s, i) => {
       const a = -Math.PI / 2 + (2 * Math.PI * (i + 0.5)) / slots.length;
@@ -162,9 +166,11 @@ export function showGraph(svgBox, legend, details) {
       } else {
         const label = s.n.labels[0] ?? 'Node';
         seen.add(label);
-        svg('circle', { r: R, fill: labelColor(label) }, g);
+        svg('circle', { r: R, fill: labelColor(label), ...(s.n.ai && { class: 'ai-node' }) }, g);
+        if (s.n.ai || s.n.aiLink) anyAi = true;
+        if (s.n.aiLink) line.classList.add('ai-link');
         text.textContent = short(nameOf(s.n), chars);
-        svg('title', {}, g).textContent = `${nameOf(s.n)} (${s.n.labels.join(', ')}): ${groupName(s.g)}${s.n.how ? `\n${s.n.how}` : ''}`;
+        svg('title', {}, g).textContent = `${nameOf(s.n)} (${s.n.labels.join(', ')}${s.n.ai ? ', AI-added' : ''}): ${groupName(s.g)}${s.n.aiLink ? ' (AI-added link)' : ''}${s.n.how ? `\n${s.n.how}` : ''}`;
         clickable(g, () => select(s.n.id, 'graph'), `${groupName(s.g)}: ${nameOf(s.n)}`);
       }
       // Name each group once, on its first edge; alternate groups sit nearer and further out, so labels do not collide.
@@ -176,7 +182,7 @@ export function showGraph(svgBox, legend, details) {
     });
 
     const c = svg('g', { class: 'centre', transform: `translate(${CX},${CY})` }, nodes);
-    svg('circle', { r: 26, fill: labelColor(node.labels[0] ?? 'Node') }, c);
+    svg('circle', { r: 26, fill: labelColor(node.labels[0] ?? 'Node'), ...(isAi(node.properties) && { class: 'ai-node' }) }, c);
     svg('text', { y: 46, 'text-anchor': 'middle' }, c).textContent = short(nameOf(node), Math.floor(W / 9));
     if (!slots.length) svg('text', { x: CX, y: CY - 50, 'text-anchor': 'middle', class: 'edge-label' }, root).textContent = 'No relationships';
     svgBox.replaceChildren(root);
@@ -188,6 +194,7 @@ export function showGraph(svgBox, legend, details) {
       item.prepend(dot);
       return item;
     }), ...(groups.some((g) => SIGN[g.type]) ? [el('span', 'Raises ↑', 'raises'), el('span', 'Lowers ↓ (dashed)', 'lowers')] : []),
+    ...(anyAi ? [el('span', 'AI-added: dotted ring or dotted link', 'ai-legend')] : []),
     el('span', `Read links outward from the centre: ${short(nameOf(node), 30)} → link → neighbour.`, 'muted'));
   }
 
@@ -195,12 +202,26 @@ export function showGraph(svgBox, legend, details) {
   const who = (r) => `${r.sex === 'any' ? 'everyone' : r.sex}, ${r.ageMax == null ? `age ${r.ageMin}+` : `age ${r.ageMin} to under ${r.ageMax}`}`;
   const value = (r) => `${r.low != null && r.high != null ? `${r.low}–${r.high}` : r.low != null ? `at least ${r.low}` : `up to ${r.high}`} ${r.unit}`;
   const same = (a, b) => a && b && a.sex === b.sex && a.ageMin === b.ageMin;
-  function rangeRows({ applicable, all, age }, dl) {
-    dl.append(el('dt', 'Normal for you'), applicable
-      ? el('dd', `${value(applicable)} (${who(applicable)}; you are ${age})`, 'range')
-      : el('dd', `No range in the graph for your sex and age (${age}).`, 'muted'));
+  // A band added by an AI lookup says so, with its sources and a remove button. No band for this person: offer the lookup.
+  const removeButton = (kind, id, words, label = 'Remove') => { const b = el('button', label, 'chip'); b.type = 'button'; b.title = `Remove ${words} (AI-added)`; b.addEventListener('click', () => removeItem(kind, id, words)); return b; };
+  const aiBand = (r) => {
+    const box = el('div', null, 'how');
+    box.append(badge(), ` ${r.withNewTest ? 'Added with this AI-added test. ' : ''}${r.reason ?? ''} Sources: `, sourceLinks(r.sources, r.sourceTitles), ' ', removeButton('range', r.id, `the range ${r.name}`, 'Remove this range'));
+    return box;
+  };
+  function rangeRows({ applicable, all, age }, dl, node) {
+    const now = el('dd');
+    if (applicable) { now.append(el('span', `${value(applicable)} (${who(applicable)}; you are ${age})`, 'range')); if (isAiAdded(applicable)) now.append(el('div', applicable.withNewTest ? 'range added with this AI-added test' : 'range added by AI lookup', 'muted small')); }
+    else {
+      now.append(el('span', `No range in the graph for your sex and age (${age}).`, 'muted'));
+      now.append(growControls('Look up the range', async (webSearch) => {
+        const r = await runGrowth({ mode: 'range', markerId: node.id, date: asOf.date, webSearch }, `Looking up a normal range for ${nameOf(node)}`);
+        if (r) showRun(r);
+      }, { range: true }));
+    }
+    dl.append(el('dt', 'Normal for you'), now);
     const ul = el('ul', null, 'bands');
-    for (const r of all) ul.append(el('li', `${who(r)}: ${value(r)}`, same(r, applicable) ? 'range' : null));
+    for (const r of all) { const li = el('li', `${who(r)}: ${value(r)}`, same(r, applicable) ? 'range' : null); if (isAiAdded(r)) li.append(aiBand(r)); ul.append(li); }
     const dd = el('dd');
     dd.append(ul, el('span', 'Labs differ: the range printed on a lab report comes first.', 'muted'));
     dl.append(el('dt', 'All ranges'), dd);
@@ -213,6 +234,10 @@ export function showGraph(svgBox, legend, details) {
       const b = el('button', nameOf(n), 'link');
       b.addEventListener('click', () => select(n.id, 'graph'));
       li.append(b, ' ', el('span', n.labels.join(', '), 'muted'));
+      if (n.ai) li.append(' ', badge());
+      // An AI-added range is removed as a range (its link is part of it), never as a bare link.
+      if (n.ai && n.labels.includes('Range')) li.append(' ', removeButton('range', n.id, `the range ${nameOf(n)}`, 'Remove this range'));
+      if (n.aiLink) { const x = el('div', null, 'how'); x.append(el('span', 'AI-added link', 'ai-added'), ' ', removeButton('link', n.aiLink, `the link to ${nameOf(n)}`)); li.append(x); }
       if (n.labels.includes('Observation')) li.append(' ', el('span', AI_OBS_LABEL, 'ai-badge'));
       if (n.how) li.append(el('div', n.how, 'how'));
       if (n.loop) li.append(el('div', `Part of a feedback loop (${n.loop}): a high value can be the body compensating.`, 'how loop'));
@@ -226,7 +251,7 @@ export function showGraph(svgBox, legend, details) {
     const p = node.properties;
     const dl = el('dl');
     const row = (k, v, cls) => dl.append(el('dt', k), el('dd', String(v), cls));
-    const seed = p.source === 'seed', mine = p.source === 'user';
+    const seed = p.source === 'seed', mine = p.source === 'user', added = isAiAdded(p);
     // A marker: the user's latest result on or before the as-of date.
     if (node.labels.includes('Marker')) {
       const when = asOf.date === today() ? 'today' : asOf.date;
@@ -256,7 +281,9 @@ export function showGraph(svgBox, legend, details) {
     if (p.sex) row('Applies to', `${p.sex} bodies only`);
     if (p.otherSex) row('Note', 'Kept for your earlier records: does not apply to your current sex.', 'shared');
     if (p.notInBody) row('Note', 'Kept for your records: this part is not in the current 3D body.', 'shared');
-    const skip = new Set(['name', 'fma', 'shared', 'source', 'description', 'aliases', 'unit', 'altUnit', 'altFactor', 'panel', 'class', 'sex', 'otherSex', 'notInBody', 'path', 'sha256']);
+    const skip = new Set(['name', 'fma', 'shared', 'source', 'description', 'aliases', 'unit', 'altUnit', 'altFactor', 'panel', 'class', 'sex', 'otherSex', 'notInBody', 'path', 'sha256',
+      'reason', 'addedBy', 'addedAt', 'model', 'sources', 'sourceTitles', 'run']);
+    if (added) provenance(p, dl);
     // A result: its value with the unit (both units when converted) and its status in words with the range used.
     if (mine && node.labels.includes('Result')) {
       const report = p.rangeSource === 'report';
@@ -265,7 +292,7 @@ export function showGraph(svgBox, legend, details) {
       for (const k of ['value', 'valueText', 'originalValue', 'originalUnit', 'status', 'appliedLow', 'appliedHigh']) skip.add(k);
     }
     for (const [k, v] of Object.entries(p)) if (!skip.has(k)) row(Object.hasOwn(FRIENDLY, k) ? FRIENDLY[k] : k === 'id' ? 'Id' : k, typeof v === 'object' ? JSON.stringify(v) : v);
-    if (ranges) rangeRows(ranges, dl);
+    if (ranges) rangeRows(ranges, dl, node);
     if (meshes.count) {
       const on = meshes.shownOn?.length ? `, shown on: ${meshes.shownOn.slice(0, 4).join(', ')}${meshes.shownOn.length > 4 ? ` and ${meshes.shownOn.length - 4} more` : ''}` : '';
       row('In 3D', `${meshes.count} part${meshes.count === 1 ? '' : 's'}${on}`);
@@ -273,6 +300,7 @@ export function showGraph(svgBox, legend, details) {
     if (meshes.shared) row('Model', meshes.shared === meshes.count ? 'Shared model (male-derived, fitted to this body)' : `${meshes.shared} of ${meshes.count} parts are the shared (male-derived) model`, 'shared');
     const title = el('h2', nameOf(node));
     if (seed) title.append(' ', el('span', 'AI-drafted, unverified', 'badge'));
+    if (added) title.append(' ', badge());
     if (mine) title.append(' ', el('span', 'Your data', 'badge user'));
     if (node.labels.includes('Observation')) title.append(' ', el('span', AI_OBS_LABEL, 'ai-badge'));
     const parts = [title];
@@ -280,6 +308,9 @@ export function showGraph(svgBox, legend, details) {
     const actions = exploreActions(node, groups, latest);
     if (actions) parts.push(actions);
     parts.push(dl);
+    if (added) { const r = el('p'); r.append(removeButton('node', p.id ?? node.id, `${nameOf(node)} and its AI-added links`)); parts.push(r); }
+    const grow = expandControls(node);
+    if (grow) parts.push(grow);
     for (const g of groups) {
       const section = el('section');
       section.dataset.group = `${g.type}:${g.out}`;
@@ -312,6 +343,22 @@ export function showGraph(svgBox, legend, details) {
     return box;
   }
 
+  // Expand: add more of what connects to this node (knowledge nodes and body parts), optionally focused on an interest.
+  const EXPANDABLE = ['Marker', 'Molecule', 'Process', 'Condition', 'Symptom', 'Medication', 'Gene', 'Structure'];
+  function expandControls(node) {
+    if (!node.labels.some((l) => EXPANDABLE.includes(l))) return null;
+    const box = el('details', null, 'expand');
+    box.append(el('summary', 'Expand: add more of what connects to this'));
+    const interest = el('input');
+    Object.assign(interest, { type: 'text', maxLength: 200, placeholder: 'Optional: what interests you, e.g. genes, drug interactions' });
+    interest.setAttribute('aria-label', 'What you are interested in (optional)');
+    box.append(growControls('Expand with AI', async (webSearch) => {
+      const r = await runGrowth({ mode: 'expand', id: node.id, interest: interest.value.trim() || undefined, webSearch }, `Expanding ${nameOf(node)}`);
+      if (r) showRun(r);
+    }, { extra: interest }));
+    return box;
+  }
+
   // Expand one group in the details list (a hub can have hundreds of neighbours; the graph keeps its cap).
   async function showGroup(g) {
     const section = details.querySelector(`section[data-group="${g.type}:${g.out}"]`);
@@ -331,6 +378,7 @@ export function showGraph(svgBox, legend, details) {
 
   // The as-of date (or the records) changed: redraw the same node with its records as of that date.
   asOf.addEventListener('change', () => { if (current) load(current); });
+  selection.addEventListener('knowledge', () => { if (current) load(current); }); // knowledge added or removed
   selection.addEventListener('change', ({ detail: { id } }) => load(id));
   async function load(id) {
     const mine = ++request;

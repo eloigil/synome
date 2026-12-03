@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import relate from '@relate/relate';
 import { KNOWLEDGE_LABELS, LINKS, SEED_VERSION, loadKnowledge, LABELS as KNOWLEDGE_PREFIX } from './knowledge.js';
+import { AI_ADDED } from './public/shared.js';
 
 const { Database } = relate;
 // The female atlas (tools/build-female.mjs) has the same shape; its shared parts are male meshes.
@@ -164,9 +165,11 @@ export function getNode(conn, id, { limit = 12, only = null, asOf = null } = {})
   if (!node) return null;
   const groups = conn.query(`MATCH (n) WHERE elementId(n) = $id
     MATCH (n)-[r]-(m) WHERE ($type IS NULL OR (type(r) = $type AND (startNode(r) = n) = $out)) AND ${AS_OF('m')}
-    WITH type(r) AS type, startNode(r) = n AS out, m, r.how AS how, r.loop AS loop ORDER BY coalesce(m.name, '')
-    WITH type, out, count(m) AS total, collect({m: m, how: how, loop: loop})[0..$limit] AS ms
-    RETURN type, out, total, [x IN ms | {id: elementId(x.m), labels: labels(x.m), name: x.m.name, how: x.how, loop: x.loop}] AS nodes
+    WITH type(r) AS type, startNode(r) = n AS out, m, r.how AS how, r.loop AS loop,
+      CASE WHEN ${AI_ADDED('r')} AND type(r) <> 'HAS_RANGE' THEN elementId(r) END AS aiLink ORDER BY coalesce(m.name, '')
+    WITH type, out, count(m) AS total, collect({m: m, how: how, loop: loop, aiLink: aiLink})[0..$limit] AS ms
+    RETURN type, out, total, [x IN ms | {id: elementId(x.m), labels: labels(x.m), name: x.m.name, how: x.how, loop: x.loop,
+      aiLink: x.aiLink, ai: ${AI_ADDED('x.m')}}] AS nodes
     ORDER BY type, out DESC`, { id, limit, type: only?.type ?? null, out: only?.out ?? null, asOf }).rows;
   const meshes = coveredMeshes(conn, id);
   const shownOn = node.labels.some((l) => KNOWLEDGE_LABELS.includes(l)) ? conn.query(`${ANCHORS} RETURN [a IN anchors | a.name] AS names`, { id }).rows[0].names : [];
@@ -213,7 +216,7 @@ export function search(conn, text, limit = 12, labels = null) {
   return conn.query(`CALL db.index.fulltext.queryNodes('node_name', $query) YIELD node, score
     WHERE $labels IS NULL OR any(l IN labels(node) WHERE l IN $labels)
     WITH node, score, toLower(node.name) = $exact OR $exact IN [a IN coalesce(node.aliases, []) | toLower(a)] AS hit
-    RETURN elementId(node) AS id, node.id AS key, labels(node) AS labels, node.name AS name
+    RETURN elementId(node) AS id, node.id AS key, labels(node) AS labels, node.name AS name, ${AI_ADDED('node')} AS ai
     ORDER BY CASE WHEN hit THEN 0 ELSE 1 END, score DESC, size(node.name), CASE WHEN node:Mesh THEN 1 ELSE 0 END, CASE WHEN node:Marker THEN 0 ELSE 1 END, node.name LIMIT $limit`, { query, limit, exact, labels }).rows;
 }
 

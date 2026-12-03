@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { markerRanges, replaceKnowledge, SEED, LABELS } from './knowledge.js';
-import { SEVERITIES, DOC_KINDS, MAX_FILE, MAX_FILE_TEXT, STATUS_WORDS, own, parseNumber, looksNumeric, isYesNo, yesNoValue } from './public/shared.js';
+import { AI_ADDED, isAiAdded, SEVERITIES, DOC_KINDS, MAX_FILE, MAX_FILE_TEXT, STATUS_WORDS, own, parseNumber, looksNumeric, isYesNo, yesNoValue } from './public/shared.js';
 import { getProfile, buildAnatomy, readAtlas, coveredMeshes, search, plain, NODE_ID } from './store.js';
 
 export const KINDS = {
@@ -116,10 +116,12 @@ export function judge(conn, profile, markerEid, { value, date, unitKnown, rangeL
   if (rangeLow != null || rangeHigh != null) range = { low: rangeLow, high: rangeHigh, source: 'report' };
   else if (unitKnown && date && profile) {
     const r = markerRanges(conn, { eid: markerEid }, profile, date);
-    if (r.applicable) range = { low: r.applicable.low, high: r.applicable.high, source: 'graph', text: r.applicable.name, age: r.age };
+    // A band added by an AI lookup (grow.js) is still the graph's range; `ai` lets the page say so, with its sources.
+    if (r.applicable) range = { low: r.applicable.low, high: r.applicable.high, source: 'graph', text: r.applicable.name, age: r.age,
+      ...(isAiAdded(r.applicable) && { ai: true, withNewTest: !!r.applicable.withNewTest, sources: r.applicable.sources ?? [], sourceTitles: r.applicable.sourceTitles ?? [] }) };
   }
   const status = value == null || !range ? 'unknown' : range.low != null && value < range.low ? 'low' : range.high != null && value > range.high ? 'high' : 'normal';
-  return { range, status, rangeSource: range?.source ?? 'none' };
+  return { range, status, rangeSource: range?.source ?? 'none', rangeAi: range?.ai ? true : null };
 }
 
 // Input that cannot be a result of this test, refused like any other invalid input (no guessing about what was
@@ -204,7 +206,8 @@ export function normalize(conn, profile, row, { documentId = null } = {}) {
       out.appliedLow = j.range?.low ?? null; out.appliedHigh = j.range?.high ?? null;
       const bad = j.range && out.value != null && impossible(out.value, j.range);
       if (bad) errors.push(`Value: ${bad} Check the number and the unit on the report.`);
-      if (out.date && !out.range && out.value != null && factor !== null) warnings.push(`The graph has no range for your sex and age on ${out.date}: no status.`);
+      // No printed range and no band for this sex and age: the page offers a web lookup of the range (grow.js).
+      if (out.date && !out.range && out.value != null && factor !== null) { warnings.push(`The graph has no range for your sex and age on ${out.date}: no status.`); out.noRange = true; }
     } else out.status = 'unknown';
   } else if (kind === 'taking' || kind === 'episode') {
     out.start = date(row.start, 'Start', profile, errors, true);
@@ -293,7 +296,7 @@ export function saveRecords(conn, body) {
   return { saved: ids };
 }
 
-const RECORD_KEYS = { result: ['date', 'value', 'valueText', 'unit', 'originalValue', 'originalUnit', 'rangeLow', 'rangeHigh', 'originalRangeLow', 'originalRangeHigh', 'status', 'rangeSource', 'appliedLow', 'appliedHigh'],
+const RECORD_KEYS = { result: ['date', 'value', 'valueText', 'unit', 'originalValue', 'originalUnit', 'rangeLow', 'rangeHigh', 'originalRangeLow', 'originalRangeHigh', 'status', 'rangeSource', 'rangeAi', 'appliedLow', 'appliedHigh'],
   taking: ['start', 'end', 'dose'], episode: ['start', 'end', 'severity'], finding: ['date', 'text'] };
 // A new record, or an edit in place: the node keeps its identity, id and createdAt (other nodes may link to it); only
 // its properties change, and its OF / FROM links are replaced only when the target or document changed.
@@ -323,7 +326,7 @@ function writeRecord(conn, r) {
 // ---------- reading ----------
 
 const RECORD_ROW = `r {.*, id: r.id, eid: elementId(r), kind: [l IN labels(r) WHERE l <> 'Record'][0]} AS r,
-  t {id: elementId(t), name: t.name, labels: labels(t), otherSex: t.otherSex, sex: t.sex, notInBody: t.notInBody} AS target, d.id AS documentId`;
+  t {id: elementId(t), name: t.name, labels: labels(t), otherSex: t.otherSex, sex: t.sex, notInBody: t.notInBody, ai: CASE WHEN ${AI_ADDED('t')} THEN true END} AS target, d.id AS documentId`;
 const recordOut = ({ r, target, documentId }) => ({ ...plain(r), kind: own(KIND_OF, r.kind) ? KIND_OF[r.kind] : r.kind, target: target && clean(target), documentId });
 
 export function listRecords(conn) {
@@ -688,8 +691,8 @@ export function recomputeStatuses(conn) {
     const j = judge(conn, profile, r.m, { value: r.value, date: r.date, unitKnown: r.unit === r.markerUnit });
     if (j.status !== r.status) changed++;
     const name = recordName({ kind: 'result', target: { name: r.marker }, value: r.value, valueText: r.valueText, unit: r.unit, date: r.date, status: j.status });
-    conn.query('MATCH (r:Result {id: $id}) SET r.status = $status, r.rangeSource = $src, r.name = $name, r.appliedLow = $lo, r.appliedHigh = $hi',
-      { id: r.id, status: j.status, src: j.rangeSource, name, lo: j.range?.low ?? null, hi: j.range?.high ?? null });
+    conn.query('MATCH (r:Result {id: $id}) SET r.status = $status, r.rangeSource = $src, r.rangeAi = $ai, r.name = $name, r.appliedLow = $lo, r.appliedHigh = $hi',
+      { id: r.id, status: j.status, src: j.rangeSource, ai: j.rangeAi, name, lo: j.range?.low ?? null, hi: j.range?.high ?? null });
   }
   return { results: rows.length, changed };
 }
@@ -705,7 +708,8 @@ export const isNoChange = (conn, profile, mode) => {
   return mode === 'keep' && old.sex === profile.sex && old.birthDate === profile.birthDate;
 };
 
-export function changeProfile(conn, storePath, profile, mode, atlas = null) {
+// `dropAdded` (reset only): also delete the knowledge added by AI (grow.js); by default it is kept.
+export function changeProfile(conn, storePath, profile, mode, atlas = null, { dropAdded = false } = {}) {
   const old = getProfile(conn);
   checkProfileChange(conn, profile, mode);
   if (isNoChange(conn, profile, mode)) return { profile: old, unchanged: true, recomputed: { results: 0, changed: 0 } };
@@ -717,6 +721,7 @@ export function changeProfile(conn, storePath, profile, mode, atlas = null) {
     if (mode === 'reset') {
       files = conn.query('MATCH (d:Document) WHERE d.path IS NOT NULL RETURN DISTINCT d.path AS p').rows.map((r) => r.p);
       conn.query('MATCH (n) WHERE n:Record OR n:Document OR n:Chart OR n:Hypothesis OR n:Observation DETACH DELETE n'); // reset: pinned charts, saved hypotheses and AI observations go too
+      if (dropAdded) { conn.query(`MATCH ()-[r]->() WHERE ${AI_ADDED('r')} DELETE r`); conn.query(`MATCH (n) WHERE ${AI_ADDED('n')} DETACH DELETE n`); }
     }
     if (sexChanged) {
       const links = conn.query(`MATCH (x)-[r]-(s:Structure) WHERE NOT x:Structure AND NOT x:Mesh AND coalesce(x.source, '') <> 'seed'

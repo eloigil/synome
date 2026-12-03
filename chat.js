@@ -22,6 +22,7 @@ import { stateAt, listRecords, previewRecords, latestResult, isRealDate, today, 
 import { createChart, validateSpec } from './dashboard.js';
 import { whatIf, traceBack, readParams } from './explore.js';
 import { refIds } from './public/chatformat.js';
+import { AI_ADDED } from './public/shared.js';
 
 export const MODEL = 'claude-opus-5-5';
 export const MAX_ITERATIONS = 8; // model requests per user message
@@ -75,7 +76,7 @@ export const SYSTEM = `You are the assistant inside Synome, a local app that hol
 
 # Grounding
 - Answer from the graph and the person's records, through the tools. Look things up before answering; do not rely on your own memory for facts about this person, their values, or the links in the graph.
-- If something is not in the graph, say so plainly ("The graph has nothing on X yet"). Do not fill the gap from memory as if it were in the graph. You may add general background only if you clearly label it as general knowledge, not from the graph.
+- If something the person asks about is not in the graph (search_graph finds nothing that fits), do not answer it from memory. Add it with add_knowledge (it researches the topic, with web search unless the person turned that off, and adds it to the graph labelled "AI-added"), then look it up with the other tools and answer from the graph. Say in one sentence what was added, and that it is AI-added and can be removed. If the person asked not to add anything, say plainly "The graph has nothing on X yet" instead. Call add_knowledge at most twice per message, only for things the person asked about. Its topic is only the name of the thing ("zonulin"), never the person's values, dates or records.
 - Never invent values, dates, ranges or results. Quote numbers exactly as the tools return them, with units and dates.
 - my_records by date lists only the latest result per marker. Do not say how many results someone has, or describe a trend (rising, falling, first, only), without first looking at the history (my_records with all: true, or run_cypher).
 - The biology in the graph is AI-drafted and unverified. Say this briefly once when it matters (for example when explaining causes), not in every sentence.
@@ -95,7 +96,7 @@ export const SYSTEM = `You are the assistant inside Synome, a local app that hol
 - Findings come only from the radiologist's report: never propose a finding from what you see on an image.
 
 # What you can change
-- You can read everything. You can pin a chart (pin_chart) and save a hypothesis (save_hypothesis) when the person asks or clearly wants it, and save an observation of an image you looked at (save_observation). A chart shows only the markers and overlays the person asked for: add no extra overlays unless asked. You cannot edit or delete records, documents, charts or the profile; if asked, say the person can do it in the app (My records, Dashboards).
+- You can read everything. You can add knowledge to the graph (add_knowledge), never personal data. You can pin a chart (pin_chart) and save a hypothesis (save_hypothesis) when the person asks or clearly wants it, and save an observation of an image you looked at (save_observation). A chart shows only the markers and overlays the person asked for: add no extra overlays unless asked. You cannot edit or delete records, documents, charts or the profile; if asked, say the person can do it in the app (My records, Dashboards).
 - When the person states a health fact about themselves (a lab result, a medicine started or stopped, a symptom, a finding from a report), call propose_records with the rows you read from their words. originalText must be the person's exact words, copied verbatim (not rephrased, not translated). Resolve dates, keep units as written. Nothing is saved by you: the app shows a confirmation table and the person saves or cancels there. After proposing, say in one sentence that they should check the table; do not claim anything was saved.
 - Use focus to show a node in the 3D body and the graph when that helps.
 
@@ -105,14 +106,14 @@ export const SYSTEM = `You are the assistant inside Synome, a local app that hol
 # The graph (Relate, an embedded Cypher database: no APOC, no GDS, no CALL to custom procedures except db.index.fulltext.queryNodes)
 Node labels and key properties:
 - Structure {fma, name}: anatomy concept (FMA id); (:Structure)-[:WITHIN]->(:Structure) is part-of. Mesh {id, name, system, shared}: a 3D part, (:Mesh)-[:DEPICTS]->(:Structure).
-- Knowledge (AI-drafted seed, source 'seed'), each with a stable id '<kind>:<slug>', name, description, aliases: System (system:…), Process (process:…), Molecule (molecule:…), Marker (marker:…, also unit, altUnit, panel), Condition (condition:…), Symptom (symptom:…), Medication (medication:…, also class), Gene.
+- Knowledge, each with a stable id '<kind>:<slug>', name, description, aliases: System (system:…), Process (process:…), Molecule (molecule:…), Marker (marker:…, also unit, altUnit, panel), Condition (condition:…), Symptom (symptom:…), Medication (medication:…, also class), Gene (gene:…, only when added on demand). The AI-drafted seed has source 'seed'; knowledge added on demand has source 'ai' with reason, addedBy, sources (URLs) and run, and so do the links and ranges added with it.
 - Range {sex: 'male'|'female'|'any', ageMin, ageMax, low, high, unit}: (:Marker)-[:HAS_RANGE]->(:Range).
 - Profile {sex, birthDate}.
 - The person's records, each :Record with id 'rec:…', name, source 'user', note, originalText: Result {date, value | valueText, unit, status: 'low'|'normal'|'high'|'unknown', rangeLow, rangeHigh (printed), appliedLow, appliedHigh, rangeSource} -[:OF]->(:Marker); Taking {start, end, dose} -[:OF]->(:Medication); Episode {start, end, severity} -[:OF]->(:Symptom|:Condition); Finding {date, text} -[:OF]->(:Structure). Dates are Cypher dates: compare with date('2026-03-01'), show with toString().
 - Document {id 'doc:…', kind, date, name, text}: (:Record)-[:FROM]->(:Document), (:Document)-[:SHOWS]->(:Structure).
 - Observation {id 'obs:…', text, source 'ai', model, date}: an AI observation of an image, not a diagnosis: (:Observation)-[:OF_IMAGE]->(:Document), (:Observation)-[:ABOUT]->(:Structure).
 - Chart {id 'chart:…', title, spec, source}: (:Chart)-[:SHOWS]->(:Marker|…). Hypothesis {id 'hyp:…', title, text, source}: (:Hypothesis)-[:ABOUT]->(node).
-Relationship types: WITHIN, DEPICTS, INCLUDES (System -> Structure|Process), OCCURS_IN (Process -> Structure), PRODUCED_BY (Molecule -> Structure), LOCATED_IN (Condition|Symptom -> Structure), MEASURES (Marker -> Molecule|Process), TARGETS (Medication -> Molecule|Process), TREATS (Medication -> Condition), RAISES and LOWERS {how, loop} (causal and signed: "when the cause is high / present / taken, the effect goes up / down"; a marker stands for what it MEASURES), HAS_RANGE, OF, FROM, SHOWS, DESCRIBES, ABOUT.
+Relationship types: WITHIN, DEPICTS, INCLUDES (System -> Structure|Process), OCCURS_IN (Process -> Structure), PRODUCED_BY (Molecule -> Structure), LOCATED_IN (Condition|Symptom -> Structure), MEASURES (Marker -> Molecule|Process), TARGETS (Medication -> Molecule|Process), TREATS (Medication -> Condition), ENCODES (Gene -> Molecule), RAISES and LOWERS {how, loop} (causal and signed: "when the cause is high / present / taken, the effect goes up / down"; a marker stands for what it MEASURES), HAS_RANGE, OF, FROM, SHOWS, DESCRIBES, ABOUT.
 run_cypher runs read-only Cypher (writes are refused), at most 500 rows, 5 s. Prefer the dedicated tools; use run_cypher for questions they cannot answer. Return names and ids, not whole nodes; add LIMIT. Example queries:
 ${EXAMPLE_QUERIES.map(([what, q]) => `// ${what}\n${q}`).join('\n\n')}`;
 
@@ -153,6 +154,9 @@ const TOOL_DEFS = [
       date: str('YYYY-MM-DD (result, finding).', 10), start: str('YYYY-MM-DD (taking, episode).', 10), end: str('YYYY-MM-DD if stopped/over.', 10),
       dose: str('e.g. "20 mg daily".', 100), severity: { type: 'string', enum: ['mild', 'moderate', 'severe'] }, text: str('Finding text.', 5000),
       rangeLow: { type: ['number', 'string'] }, rangeHigh: { type: ['number', 'string'] }, note: str('Short note.', 2000), originalText: str("The person's exact words.", 5000) } } } } } },
+  { name: 'add_knowledge', description: 'Research a topic that is not in the graph (with web search unless switched off) and add it, with its key links, as AI-added knowledge. Never adds personal data. Use only when search_graph finds nothing that fits what the person asked about. topic and why must contain no personal values, units with numbers, dates or record details: only the name of the thing.',
+    input_schema: { type: 'object', additionalProperties: false, required: ['topic', 'why'], properties: { topic: str('Only the name of what to add, e.g. "zonulin" or "HFE gene": no values, units, dates or record details.', 80),
+      why: str('A few words on what the person asked, with no values, dates or record details (kept in the chat only; not sent with the research).', 300), webSearch: { type: 'boolean', description: 'false when the person asked not to search the web. Default true.' } } } },
   { name: 'focus', description: 'Select a node in the app, so the 3D body and the graph show it.',
     input_schema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: str('Node id.', 100) } } },
   { name: 'look_at_image', description: 'See a stored image document (an X-ray, a photo) of this person, with its radiologist\'s report if there is one. Only after the person agreed to send that image: otherwise the answer says consent is needed.',
@@ -163,7 +167,7 @@ const TOOL_DEFS = [
 ];
 // The exact list (a test asserts it): no tool can modify or delete records, documents, charts or the profile.
 export const TOOL_NAMES = TOOL_DEFS.map((t) => t.name);
-export const WRITE_TOOLS = ['pin_chart', 'save_hypothesis', 'save_observation']; // the only tools that write, and only new nodes
+export const WRITE_TOOLS = ['pin_chart', 'save_hypothesis', 'save_observation', 'add_knowledge']; // the only tools that write, and only new nodes
 
 // Input checks: an Error with a plain message goes back to the model as an error result; nothing throws further.
 function check(input, schema) {
@@ -266,7 +270,7 @@ const HANDLERS = {
     params.id = node(ctx.conn, params.id);
     const r = await ctx.analyse((c) => whatIf(c, params));
     return { result: { summary: r.summary, recorded: r.recorded, start: r.start, capped: r.capped,
-      rows: r.rows.slice(0, 15).map((x) => ({ id: x.id, name: x.name, type: x.type, expected: x.expected, outcome: x.outcome, hops: x.hops, path: x.paths[0]?.text, note: x.note ?? undefined,
+      rows: r.rows.slice(0, 15).map((x) => ({ id: x.id, name: x.name, type: x.type, expected: x.expected, outcome: x.outcome, hops: x.hops, path: x.paths[0]?.text, note: x.note ?? undefined, usesAiAddedLink: x.ai || undefined,
         yourRecords: x.evidence.map((e) => `${e.of}: ${e.value ?? e.valueText ?? ''} ${e.unit ?? ''} ${e.date} ${e.status ?? ''} (${e.outcome})`.replace(/\s+/g, ' ')) })), more: Math.max(0, r.rows.length - 15) },
     trail: `what if ${r.start.name} ${r.start.state} → ${r.rows.length} change${r.rows.length === 1 ? '' : 's'}`, cypher: r.cypher };
   },
@@ -275,7 +279,7 @@ const HANDLERS = {
     params.id = node(ctx.conn, params.id);
     const r = await ctx.analyse((c) => traceBack(c, params));
     return { result: { heading: r.heading, notice: r.notice, summary: r.summary, order: r.order, capped: r.capped,
-      rows: r.rows.slice(0, 15).map((x) => ({ id: x.id, cause: x.words, type: x.type, group: x.group, supportingResults: x.support, againstResults: x.counter, inRange: x.inRange, hops: x.hops, path: x.best.text, youRecorded: x.own })),
+      rows: r.rows.slice(0, 15).map((x) => ({ id: x.id, cause: x.words, type: x.type, group: x.group, supportingResults: x.support, againstResults: x.counter, inRange: x.inRange, hops: x.hops, path: x.best.text, usesAiAddedLink: x.ai || undefined, youRecorded: x.own })),
       more: Math.max(0, r.rows.length - 15) },
     trail: `traced back ${r.start.name} → ${r.rows.length} possible cause${r.rows.length === 1 ? '' : 's'}`, cypher: r.cypher };
   },
@@ -314,6 +318,20 @@ const HANDLERS = {
     const o = saveObservation(ctx.conn, i);
     return { result: { saved: true, id: o.id, note: 'Shown with the image and its body part, labelled "AI observation, not a diagnosis". The person can delete it.' },
       trail: 'saved an AI observation of the image', event: { type: 'observation', observation: o } };
+  },
+  async add_knowledge(ctx, i) {
+    if (!ctx.grow) fail('Adding knowledge is not available here.', 409);
+    // The page's switch wins: with web search off there, it stays off whatever the model asks.
+    const webSearch = ctx.webSearch !== false && i.webSearch !== false;
+    let r;
+    // Only the topic goes on (checked as a short name there); "why" stays here. Stop cancels the research too.
+    try { r = await ctx.grow({ mode: 'chat', topic: i.topic, webSearch }, { signal: ctx.signal }); }
+    catch (err) { throw Object.assign(err, { status: err.status && err.status < 500 ? err.status : 409, trail: `tried to add "${oneLine(i.topic).slice(0, 60)}" → nothing added` }); }
+    const n = r.nodes.length + r.links.length + r.ranges.length;
+    return { result: { added: { nodes: r.nodes.map((x) => ({ id: x.id, label: x.label, name: x.name, reason: x.reason })), links: r.links.map((x) => x.words), ranges: r.ranges.map((x) => x.name) },
+      alreadyInGraph: r.existing.map((x) => ({ id: x.id, name: x.name })), notes: r.report, disagreements: r.disagreements, webSearch: r.webSearch, summary: r.summary,
+      note: n ? 'Saved to the graph, labelled AI-added with its reason; the person can remove it. Now look it up and answer from the graph.' : 'Nothing was added.' },
+    trail: `added ${n} item${n === 1 ? '' : 's'} about "${oneLine(i.topic).slice(0, 60)}"${webSearch ? ` (web search: ${r.usage?.searches ?? 0})` : ' (no web search)'}`, event: { type: 'growth', run: r } };
   },
   focus(ctx, i) {
     const eid = node(ctx.conn, i.id);
@@ -547,7 +565,7 @@ export function createChat({ client, deps }) {
     return p;
   }
 
-  async function turn({ text, selection = null, asOf = today(), outcome = null }, emit, controller) {
+  async function turn({ text, selection = null, asOf = today(), outcome = null, webSearch = true }, emit, controller) {
     const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, requests: 0 };
     const written = []; // what this message already changed in the graph (charts, hypotheses)
     let messages = null, start = 0, conn = null;
@@ -559,7 +577,7 @@ export function createChat({ client, deps }) {
       start = messages.length;
       const note = outcome === 'saved' ? '\n[The rows proposed earlier were saved by the person.]' : outcome === 'cancelled' ? '\n[The rows proposed earlier were not saved: the person closed the confirmation table.]' : '';
       messages.push({ role: 'user', content: [{ type: 'text', text: `${context(conn, selection, asOf)}${note}\n\n${text}` }] });
-      const ctx = { conn, asOf, cypherErrors: 0, runCypher: deps.runCypher, analyse: deps.analyse, storePath: deps.storePath };
+      const ctx = { conn, asOf, cypherErrors: 0, runCypher: deps.runCypher, analyse: deps.analyse, storePath: deps.storePath, grow: deps.grow, webSearch, signal: controller.signal };
       for (let i = 0; ; i++) {
         if (i >= MAX_ITERATIONS) { emit({ type: 'notice', message: `Stopped after ${MAX_ITERATIONS} steps. Ask again, more narrowly, to continue.` }); break; }
         if (usage.output_tokens >= MAX_TURN_OUTPUT) { emit({ type: 'notice', message: 'Stopped: this answer reached its length limit.' }); break; }
@@ -620,7 +638,9 @@ export function createChat({ client, deps }) {
     const refs = {};
     for (const id of refIds(text).slice(0, 100)) {
       const eid = resolveId(conn, id);
-      if (eid) refs[id] = { eid, name: conn.query('MATCH (n) WHERE elementId(n) = $id RETURN n.name AS name', { id: eid }).rows[0]?.name ?? id };
+      if (!eid) continue;
+      const n = conn.query(`MATCH (n) WHERE elementId(n) = $id RETURN n.name AS name, ${AI_ADDED('n')} AS ai`, { id: eid }).rows[0];
+      refs[id] = { eid, name: n?.name ?? id, ...(n?.ai && { ai: true }) };
     }
     return refs;
   }

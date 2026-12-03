@@ -10,6 +10,7 @@
 import { el, getJson, postJson, flash } from './util.js';
 import { SEVERITIES, looksNumeric, statusText, valueWithUnit } from './shared.js';
 import { recordsChanged, today } from './time.js';
+import { growControls, runGrowth, showRun, badge } from './grow.js';
 
 const KINDS = {
   result: { title: 'Lab results', what: 'Marker (lab test)', labels: 'Marker', add: '+ Result' },
@@ -29,7 +30,7 @@ const FIELDS = {
 const numeric = looksNumeric; // includes "1 200" and "1'200", which the server refuses until retyped
 
 let seq = 0;
-const plainRow = ({ hints, aiRead, notInGraph, choices, ...row }) => row; // page-only fields stay on the page
+const plainRow = ({ hints, aiRead, notInGraph, choices, added, suggest, ...row }) => row; // page-only fields stay on the page
 // sideText: the document's own text (e.g. a pasted report), shown beside the table while typing rows from it.
 // sideDoc: { id, mime, path } of the stored file, shown beside the table (image, PDF or text) so each value can be checked.
 // Rows may carry `choices` (other matching items, e.g. body parts), offered in the row's picker.
@@ -300,6 +301,35 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
       }
       lines.push(box);
     }
+    // Not in the graph yet: the AI can add it (knowledge only, saved now and labelled; this row is still saved only by Save).
+    const typed = (d.name ?? '').trim();
+    if (r.notInGraph && d.kind !== 'finding' && typed && !r.errors?.some((e) => /bodies only/.test(e))) {
+      lines.push(growControls(`Add "${typed.length > 40 ? typed.slice(0, 39) + '…' : typed}" to the graph`, async (webSearch) => {
+        const g = await runGrowth({ mode: 'add', name: typed, kind: d.kind, unit: d.unit || undefined, webSearch }, `Adding ${typed} to the graph`);
+        if (!g?.topic) { if (g) showRun(g); return; }
+        // Already in the graph under another name: offered as the match, one click away.
+        if (g.topic.existing) { d.suggest = g.topic; schedule(); return; }
+        d.targetId = g.topic.eid; d.name = g.topic.name; item.what.value = g.topic.name; d.added = g;
+        // It was unticked only because it could not be saved: now it can.
+        if (d.notInGraph) { delete d.notInGraph; d.hints = (d.hints ?? []).filter((h) => !/^Not in the graph yet/.test(h)); d.include = true; item.include.checked = true; }
+        schedule();
+      }));
+    }
+    if (d.suggest && !r.target) {
+      const b = el('span', `Already in the graph as ${d.suggest.name}. `, 'muted');
+      const use = el('button', `Use ${d.suggest.name}`, 'chip'); use.type = 'button';
+      use.addEventListener('click', () => { d.targetId = d.suggest.eid; d.name = d.suggest.name; item.what.value = d.suggest.name; delete d.suggest; schedule(); });
+      b.append(use); lines.push(b);
+    }
+    if (d.added) { const b = el('span', 'Added to the graph: ', 'muted'); const more = el('button', 'what was added', 'link'); more.type = 'button'; more.addEventListener('click', () => showRun(d.added)); b.append(badge(), ' ', more); lines.push(b); }
+    // No printed range and no graph range for this sex and age: offer a web lookup of the range (never automatic).
+    if (r.noRange && r.target && !r.errors?.length) {
+      lines.push(growControls('Look up the normal range', async (webSearch) => {
+        const g = await runGrowth({ mode: 'range', markerId: r.target.id, date: r.date, webSearch }, `Looking up a normal range for ${r.target.name}`);
+        if (g) { showRun(g); schedule(); }
+      }, { range: true }));
+    }
+    if (r.range?.ai && !r.errors?.length) lines.push(el('span', r.range.withNewTest ? 'The range was added with this AI-added test (see its details for the sources).' : 'The range was added by an AI lookup (see the marker\'s details for its sources).', 'muted'));
     item.msgCell.replaceChildren(...lines);
     item.msg.hidden = !lines.length;
   }

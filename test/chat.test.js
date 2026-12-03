@@ -204,9 +204,9 @@ test('API errors become plain words, roll the turn back, and never carry a stack
 
 const ctxOf = (s) => ({ conn: s.conn, asOf: '2025-06-01', cypherErrors: 0, runCypher: (c) => consoleQuery(s.console, c), analyse: (fn) => fn(s.db.connect()) });
 
-test('the exact tool list: reads, three writes of new nodes, a proposal, focus and the image tool; nothing modifies or deletes records', () => {
-  assert.deepEqual(TOOL_NAMES, ['search_graph', 'get_node', 'my_records', 'run_cypher', 'what_if', 'trace_back', 'pin_chart', 'save_hypothesis', 'propose_records', 'focus', 'look_at_image', 'save_observation']);
-  assert.deepEqual(WRITE_TOOLS, ['pin_chart', 'save_hypothesis', 'save_observation']);
+test('the exact tool list: reads, four writes of new nodes, a proposal, focus and the image tool; nothing modifies or deletes records', () => {
+  assert.deepEqual(TOOL_NAMES, ['search_graph', 'get_node', 'my_records', 'run_cypher', 'what_if', 'trace_back', 'pin_chart', 'save_hypothesis', 'propose_records', 'add_knowledge', 'focus', 'look_at_image', 'save_observation']);
+  assert.deepEqual(WRITE_TOOLS, ['pin_chart', 'save_hypothesis', 'save_observation', 'add_knowledge']);
   assert.ok(!TOOL_NAMES.some((t) => /delete|edit|update|save_record|remove/.test(t)));
 });
 

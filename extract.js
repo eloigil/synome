@@ -69,13 +69,15 @@ export function partNames(conn, doc) {
 }
 
 // A body part named by the model -> { part } (exact name, "X (right)", or the document's side added), else the
-// fulltext search's single best match (narrowed by side), else { choices } for the row's picker.
-export function resolvePart(conn, text, docParts) {
+// fulltext search's single best match (narrowed by side), else { choices } for the row's picker. `exactOnly`: only an
+// exact name ({} otherwise), for links the AI proposes (grow.js).
+export function resolvePart(conn, text, docParts, { exactOnly = false } = {}) {
   const exact = (x) => conn.query('MATCH (s:Structure) WHERE toLower(s.name) = $x RETURN elementId(s) AS id, s.name AS name LIMIT 1', { x }).rows[0];
   const t = text.trim().toLowerCase().replace(/^(.*?)\s*[(,]\s*(right|left)\s*\)?$/, '$2 $1').replace(/\s+/g, ' ');
   const side = docParts.map((p) => /^(right|left)\b/i.exec(p.name)?.[1].toLowerCase()).find(Boolean);
   const hit = (side && !/^(right|left)\b/.test(t) ? exact(`${side} ${t}`) : null) ?? exact(t); // the document's side first
   if (hit) return { part: hit };
+  if (exactOnly) return {};
   let hits = search(conn, t, 8, ['Structure']);
   const sided = side ? hits.filter((h) => !/^(right|left)\b/i.test(h.name) || h.name.toLowerCase().startsWith(side)) : hits;
   if (sided.length) hits = sided;
@@ -202,7 +204,7 @@ export function toCandidates(conn, doc, answer, kinds) {
     if (!p.notInGraph) return;
     rows[i].include = false;
     rows[i].notInGraph = true;
-    rows[i].hints.unshift('Not in the graph yet, so this row cannot be saved for now (adding new items to the graph comes later). Kept here with its original text.');
+    rows[i].hints.unshift('Not in the graph yet, so this row cannot be saved as it is. Use "Add to the graph" to have the AI add it (then the row can be saved), or leave it out. Kept here with its original text.');
   });
   return { rows, dropped: answer.length - rows.length };
 }

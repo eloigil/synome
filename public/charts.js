@@ -274,9 +274,9 @@ export function markerChart(box, series, opts) {
     if ((b.low != null && b.low > y.hi) || (b.high != null && b.high < y.lo)) continue; // entirely off the axis
     const top = b.high == null || b.high > y.hi ? M.t : Y(b.high), bottom = b.low == null || b.low < y.lo ? H - M.b : Y(b.low);
     split(a, e, (x0, x1, later) => {
-      svg('rect', { x: x0, y: top, width: Math.max(0, x1 - x0), height: Math.max(1, bottom - top), class: `band ${b.source}${later}` }, root);
-      if (b.high != null && b.high <= y.hi) svg('line', { x1: x0, x2: x1, y1: top, y2: top, class: `band-edge ${b.source}${later}` }, root);
-      if (b.low != null && b.low >= y.lo) svg('line', { x1: x0, x2: x1, y1: bottom, y2: bottom, class: `band-edge ${b.source}${later}` }, root);
+      svg('rect', { x: x0, y: top, width: Math.max(0, x1 - x0), height: Math.max(1, bottom - top), class: `band ${b.source}${b.ai ? ' ai' : ''}${later}` }, root);
+      if (b.high != null && b.high <= y.hi) svg('line', { x1: x0, x2: x1, y1: top, y2: top, class: `band-edge ${b.source}${b.ai ? ' ai' : ''}${later}` }, root);
+      if (b.low != null && b.low >= y.lo) svg('line', { x1: x0, x2: x1, y1: bottom, y2: bottom, class: `band-edge ${b.source}${b.ai ? ' ai' : ''}${later}` }, root);
     });
   }
   if (!series.bands.length) svg('text', { x: W - M.r, y: 13, 'text-anchor': 'end', class: 'tick' }, root, 'no normal range');

@@ -7,6 +7,7 @@ import { asOf } from './time.js';
 import { drawChain } from './graph.js';
 import { el, getJson, ask } from './util.js';
 import { STATUS_WORDS, AI_OBS_LABEL, stateWord, loopNote } from './shared.js';
+import { badge, removeItem, sourceLinks } from './grow.js';
 
 const OUTCOME = {
   matches: ['Matches', 'ok'], mixed: ['Mixed', 'warn'], contradicts: ['Contradicts', 'bad'], 'in-range': ['In range', 'neutral'],
@@ -30,7 +31,8 @@ export function setupExplore(pane, { showTab, openConsole }) {
   const steps = el('div', null, 'chain-steps');
   const list = el('div', null, 'explore-list');
   const hyps = el('section', null, 'hyps');
-  pane.append(head, chain, steps, list, hyps);
+  const added = el('section', null, 'hyps');
+  pane.append(head, chain, steps, list, hyps, added);
   const button = (text, action, cls = 'chip') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
   const chip = ([text, cls]) => el('span', text, `outcome ${cls}`);
   // An AI observation beside a row: never counted, labelled.
@@ -58,6 +60,41 @@ export function setupExplore(pane, { showTab, openConsole }) {
     } catch (err) { hyps.replaceChildren(el('p', err.message, 'err small')); }
   }
   loadHypotheses();
+  // Everything added by AI on demand: each with its reason and sources, removable one by one or by run.
+  async function loadAdded() {
+    try {
+      const a = await getJson('/api/knowledge/added');
+      const total = a.nodes.length + a.links.length + a.ranges.length;
+      if (!total) return added.replaceChildren();
+      const item = (main, reason, sources, kind, id, words) => {
+        const li = el('li');
+        li.append(...main, ' ', button('Remove', () => removeItem(kind, id, words)), el('div', reason ?? '', 'muted small'));
+        const src = el('div', 'Sources: ', 'muted small'); src.append(sourceLinks(sources.sources, sources.sourceTitles)); li.append(src);
+        return li;
+      };
+      const go = (name, eid) => button(name, () => { select(eid, 'explore'); showTab('graph'); }, 'link');
+      const box = el('details');
+      box.append(el('summary', `Added knowledge (${total})`), el('p', 'Added by AI on demand, labelled AI-added, grouped by the run that added them. Removing one takes its AI-added links with it; seed knowledge and your records are never touched.', 'muted small'));
+      // One group per run (newest first): when, why, about what, and Undo for the whole run.
+      const runs = new Map();
+      const into = (x, li) => { const g = runs.get(x.run) ?? runs.set(x.run, { at: x.addedAt, by: x.addedBy, topic: x.runTopic, items: [] }).get(x.run); g.items.push(li); if (x.addedAt < g.at) g.at = x.addedAt; };
+      for (const x of a.nodes) into(x, item([badge(), ' ', go(x.name, x.eid), el('span', ` ${x.label}`, 'muted')], x.reason, x, 'node', x.id, x.name));
+      for (const x of a.links) into(x, item([badge(), ' ', go(x.from.name, x.from.eid), ` ${x.type.toLowerCase().replace('_', ' ')} `, go(x.to.name, x.to.eid)], x.reason, x, 'link', x.eid, `${x.from.name} ${x.type.toLowerCase()} ${x.to.name}`));
+      for (const x of a.ranges) into(x, item([badge(), ' ', go(x.marker.name, x.marker.eid), `: ${x.name}`], x.reason, x, 'range', x.id, `the range ${x.name}`));
+      const WHY = { document: 'named in a document or entry', expand: 'expanded', chat: 'asked in the chat', range: 'range lookup' };
+      for (const [run, g] of [...runs.entries()].sort((p, q) => (q[1].at ?? '').localeCompare(p[1].at ?? ''))) {
+        const head = el('p', null, 'small');
+        const words = `${(g.at ?? '').slice(0, 10)} · ${WHY[g.by] ?? g.by ?? ''}${g.topic ? ` · ${g.topic}` : ''}`;
+        head.append(el('b', words), ` (${g.items.length} item${g.items.length === 1 ? '' : 's'}) `, button('Undo this run', () => removeItem('run', run, `everything from this run (${words})`)));
+        const ul = el('ul', null, 'obs-list');
+        ul.append(...g.items);
+        box.append(head, ul);
+      }
+      added.replaceChildren(el('h3', 'Added knowledge'), box);
+    } catch (err) { added.replaceChildren(el('p', err.message, 'err small')); }
+  }
+  loadAdded();
+  selection.addEventListener('knowledge', () => { loadAdded(); if (current) load(); });
   selection.addEventListener('hypotheses', loadHypotheses);
   selection.addEventListener('explore', ({ detail }) => { current = { hops: 3, ...detail }; showTab('explore'); load(); });
   asOf.addEventListener('change', () => { if (current) load(); });
@@ -147,7 +184,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
     for (const r of data.rows) {
       const line = el('div', null, 'line');
       line.append(other ? chip([r.evidence.length ? other : 'No data', 'none']) : chip(OUTCOME[r.outcome]), ' ', el('span', EXPECTED[r.expected], `dir ${r.expected}`), ' ', el('b', r.name), ' ', meta(r),
-        r.pathCount > 1 ? el('span', ` · ${r.pathCount} paths`, 'muted') : '');
+        r.pathCount > 1 ? el('span', ` · ${r.pathCount} paths`, 'muted') : '', r.ai ? ' ' : '', r.ai ? el('span', 'uses an AI-added link', 'ai-added') : '');
       const sub = el('div', null, 'sub');
       for (const x of r.evidence) {
         const what = x.kind === 'Result' ? `Your ${x.of}: ${x.value ?? x.valueText ?? '?'}${x.unit ? ' ' + x.unit : ''} on ${x.date} (${statusWord(x.status)})`
@@ -176,6 +213,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
         const line = el('div', null, 'line');
         line.append(el('span', 'Could be linked to: ', 'muted'), el('b', r.words), ' ', meta(r), r.otherPaths ? el('span', ` · ${plural(r.otherPaths, 'other path')}`, 'muted') : '');
         const chips = el('div', null, 'chips');
+        if (r.ai) chips.append(el('span', 'uses an AI-added link', 'ai-added'), ' ');
         if (r.support) chips.append(chip([`${r.support} of your results lie${r.support === 1 ? 's' : ''} on this path`, 'ok']), ' ');
         if (r.counter) chips.append(chip([`${r.counter} of your results point${r.counter === 1 ? 's' : ''} the other way`, 'bad']), ' ');
         if (r.inRange) chips.append(chip([`${r.inRange} in range`, 'neutral']), ' ');
@@ -208,7 +246,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
   function draw() {
     const { r, k, wholeBody } = picked;
     const path = pathOf(r, k);
-    drawChain(chain, chainNodes(r, path), path.steps.map((t) => t.sign), (id) => { select(id, 'explore'); showTab('graph'); });
+    drawChain(chain, chainNodes(r, path), path.steps.map((t) => t.sign), (id) => { select(id, 'explore'); showTab('graph'); }, path.steps.map((t) => !!t.ai));
     const parts = [];
     if (data.mode === 'traceback' && path.nodes[0].records.length) {
       const first = el('div');
@@ -219,6 +257,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
     path.steps.forEach((t, i) => {
       const li = el('li');
       li.append(el('b', `${t.from.name} ${t.sign} ${t.to.name}`, t.sign), `: ${t.how ?? ''}`);
+      if (t.ai) li.append(' ', el('span', 'AI-added link', 'ai-added'));
       if (t.loop) li.append(el('div', loopNote([t.loop]), 'loop'));
       if (data.mode === 'traceback') for (const x of path.nodes[i + 1]?.records ?? []) li.append(verdictLine(x));
       ol.append(li);

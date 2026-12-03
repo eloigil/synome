@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { ageOn, pickRange } from './knowledge.js';
 import { isRealDate, normUnit, today } from './records.js';
-import { isYesNo, dayNum, isoDay } from './public/shared.js';
+import { isYesNo, dayNum, isoDay, isAiAdded } from './public/shared.js';
 import { getProfile } from './store.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -26,11 +26,12 @@ const mid = (a, b) => isoDay(Math.floor((dayNum(a) + dayNum(b)) / 2));
 // band). Results with no range leave a gap. `points`: sorted by date, each { date, rangeSource, low, high }.
 export function bandSegments(points, ranges, profile, end) {
   const segs = [];
-  const push = (from, to, low, high, source) => {
+  // ai: the band came from an AI lookup (grow.js); the chart marks it.
+  const push = (from, to, low, high, source, ai = false) => {
     if (to < from || (low == null && high == null)) return;
     const last = segs.at(-1);
-    if (last && last.to === from && last.low === low && last.high === high && last.source === source) last.to = to;
-    else segs.push({ from, to, low, high, source });
+    if (last && last.to === from && last.low === low && last.high === high && last.source === source && !!last.ai === ai) last.to = to;
+    else segs.push({ from, to, low, high, source, ...(ai && { ai: true }) });
   };
   const graph = (from, to) => {
     if (!profile) return;
@@ -39,7 +40,7 @@ export function bandSegments(points, ranges, profile, end) {
       const next = `${String(+profile.birthDate.slice(0, 4) + age + 1).padStart(4, '0')}${profile.birthDate.slice(4)}`;
       const stop = next < to ? next : to;
       const r = pickRange(ranges, profile.sex, age);
-      if (r) push(at, stop, r.low, r.high, 'current');
+      if (r) push(at, stop, r.low, r.high, 'current', isAiAdded(r));
       if (stop === at) break;
       at = stop;
     }
@@ -60,7 +61,7 @@ export function bandSegments(points, ranges, profile, end) {
   points.forEach((p, i) => {
     const from = i === 0 ? p.date : cut(points[i - 1], p);
     const to = i === points.length - 1 ? p.date : cut(p, points[i + 1]);
-    if (p.rangeSource === 'report' || p.rangeSource === 'graph') push(from, to, p.low, p.high, p.rangeSource);
+    if (p.rangeSource === 'report' || p.rangeSource === 'graph') push(from, to, p.low, p.high, p.rangeSource, !!p.rangeAi);
   });
   if (points.length && end >= points.at(-1).date) graph(points.at(-1).date, end);
   // Zero-length steps only matter when nothing else is there (one result, today).
@@ -78,10 +79,10 @@ export function markerSeries(conn, profile, end, keys = null) {
     OPTIONAL MATCH (m)<-[:OF]-(r:Result)
     WITH m, r ORDER BY r.date, r.createdAt
     WITH m, collect(r {.id, eid: elementId(r), date: toString(r.date), .value, .valueText, .unit, .status, .rangeSource,
-      .rangeLow, .rangeHigh, .appliedLow, .appliedHigh, .originalValue, .originalUnit, .note}) AS results
+      .rangeLow, .rangeHigh, .appliedLow, .appliedHigh, .originalValue, .originalUnit, .note, .rangeAi}) AS results
     OPTIONAL MATCH (m)-[:HAS_RANGE]->(x:Range)
     RETURN m.id AS id, elementId(m) AS eid, m.name AS name, m.unit AS unit, coalesce(m.panel, 'Other') AS panel, m.otherSex AS otherSex,
-      results, collect(x {.sex, .ageMin, .ageMax, .low, .high}) AS ranges ORDER BY m.name`, { keys }).rows;
+      results, collect(x {.sex, .ageMin, .ageMax, .low, .high, .source, .run}) AS ranges ORDER BY m.name`, { keys }).rows;
   return rows.map((m) => {
     const yesNo = isYesNo(m.unit);
     const points = [], texts = [];
@@ -96,7 +97,7 @@ export function markerSeries(conn, profile, end, keys = null) {
         if (low == null && high == null && profile) { const b = pickRange(m.ranges, profile.sex, ageOn(profile.birthDate, r.date)); low = b?.low ?? null; high = b?.high ?? null; }
       }
       const p = { id: r.id, eid: r.eid, date: r.date, value: r.value ?? null, valueText: r.valueText ?? null, unit: r.unit ?? null, status: r.status ?? 'unknown',
-        rangeSource: r.rangeSource ?? 'none', low, high, originalValue: r.originalValue ?? null, originalUnit: r.originalUnit ?? null, note: r.note ?? null };
+        rangeSource: r.rangeSource ?? 'none', rangeAi: r.rangeAi ?? false, low, high, originalValue: r.originalValue ?? null, originalUnit: r.originalUnit ?? null, note: r.note ?? null };
       if (p.value == null) texts.push(p);
       else if (p.unit != null && normUnit(p.unit) === normUnit(m.unit)) points.push(p);
       else otherUnits++;

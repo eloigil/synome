@@ -36,7 +36,7 @@ export function inline(line, refs = {}) {
     for (const m of body.matchAll(REF)) {
       pushText(body.slice(at, m.index), bold);
       const known = Object.hasOwn(refs, m[1]) ? refs[m[1]] : null;
-      if (known) out.push({ ref: known.eid, label: m[2] ?? known.name ?? m[1] });
+      if (known) out.push({ ref: known.eid, label: m[2] ?? known.name ?? m[1], ...(known.ai && { ai: true }) }); // ai: knowledge added by AI
       else pushText(m[2] ?? m[1], bold);
       at = m.index + m[0].length;
     }

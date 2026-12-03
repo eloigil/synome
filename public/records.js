@@ -5,6 +5,7 @@ import { asOf, recordsChanged, today } from './time.js';
 import { openConfirm } from './confirm.js';
 import { el, getJson, postJson, ask, flash } from './util.js';
 import { DOC_KINDS, MAX_FILE, MAX_FILE_TEXT, AI_OBS_LABEL, statusText, valueWithUnit } from './shared.js';
+import { runGrowth, showRun, growDialog } from './grow.js';
 
 const SECTIONS = [
   ['result', 'Lab results', ['Date', 'Marker', 'Value', 'Status', 'Range from']],
@@ -140,7 +141,9 @@ export function setupRecords(pane, { showTab, docDialog }) {
       case 'result': {
         const low = r.rangeSource === 'report' ? r.rangeLow : r.appliedLow, high = r.rangeSource === 'report' ? r.rangeHigh : r.appliedHigh;
         const s = el('span', statusText(r.status, low, high, r.unit), `status ${r.status}`);
-        return [r.date, link, valueWithUnit(r), s, { report: 'the report', graph: 'the graph' }[r.rangeSource] ?? '—'];
+        // A graph range added by an AI lookup says so; its sources are in the marker's details.
+        const from = r.rangeAi ? button(t?.ai ? 'the graph (range added with this AI-added test)' : 'the graph (range added by AI lookup)', () => goTo(t?.id), 'link') : { report: 'the report', graph: 'the graph' }[r.rangeSource] ?? '—';
+        return [r.date, link, valueWithUnit(r), s, from];
       }
       case 'taking': return [r.start, r.end ?? 'ongoing', link, r.dose ?? ''];
       case 'episode': return [r.start, r.end ?? 'ongoing', link, r.severity ?? ''];
@@ -169,6 +172,16 @@ export function setupRecords(pane, { showTab, docDialog }) {
         const why = r.target && ((r.kind === 'episode') || (r.kind === 'result' && (r.status === 'low' || r.status === 'high')));
         if (why) actions.append(button('Trace back', () => explore({ mode: 'traceback', id: r.target.id, dir: r.kind === 'result' ? r.status : 'high' })), ' ');
         if (r.kind === 'taking' && r.target) actions.append(button('What if', () => explore({ mode: 'whatif', id: r.target.id, dir: 'high' })), ' ');
+        // No range printed and none in the graph for this sex and age: offer a web lookup (never automatic).
+        if (r.kind === 'result' && r.target && r.status === 'unknown' && r.rangeSource === 'none' && r.value != null && !r.target.otherSex) {
+          const b = button('Find range', () => growDialog('Look up the normal range?', [`${r.target.name}: your report printed no range and the graph has none for your sex and age.`,
+            'A range found is saved as AI-added knowledge with its sources (you can remove it), and your results are checked against it.'], 'Look it up', async (webSearch) => {
+            const g = await runGrowth({ mode: 'range', markerId: r.target.id, date: r.date, webSearch }, `Looking up a normal range for ${r.target.name}`);
+            if (g) showRun(g);
+          }, { range: true }));
+          if (!aiOn) { b.disabled = true; b.title = 'Needs an Anthropic API key in .env.'; }
+          actions.append(b, ' ');
+        }
         actions.append(button('Edit', () => openConfirm({ rows: [asInput(r)], title: 'Edit record', defaultDate: r.date ?? r.start })), ' ', button('Delete', () => remove(r)));
         if (r.note) row.title = `Note: ${r.note}`;
         row.append(actions);

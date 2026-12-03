@@ -78,3 +78,20 @@ export const loopNote = (names) => `Part of the ${names.join(' and the ')} loop:
 export const DAY = 864e5;
 export const dayNum = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY;
 export const isoDay = (n) => new Date(Math.round(n) * DAY).toISOString().slice(0, 10);
+
+// ---------- knowledge added by AI on demand (grow.js) ----------
+// One test for "AI-added": source 'ai' with a run id (AI observations of images are source 'ai' too, but have no run).
+export const isAiAdded = (p) => !!p && p.source === 'ai' && !!p.run;
+// The same test inside Cypher, for a variable: `${AI_ADDED('n')}`.
+export const AI_ADDED = (v) => `(${v}.source = 'ai' AND ${v}.run IS NOT NULL)`;
+// A source link as stored and shown: http(s) only, no user name or password in it, no hidden characters; else null.
+export function safeUrl(s) {
+  if (typeof s !== 'string' || s.length > 500 || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(s)) return null;
+  try {
+    const u = new URL(s.trim());
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? u.href : null;
+  } catch { return null; }
+}
+// The one wording of what adding knowledge sends (shown next to every action; the chat's notice says it too).
+export const GROW_NOTICE = 'Sends the topic and the names of related graph nodes to Anthropic (Claude); with web search on, the searches go through Anthropic to its search provider. None of your records or values are sent.';
+export const RANGE_NOTICE = 'Sends the test\'s name, your age and your sex to Anthropic (Claude), no values; with web search on, the searches go through Anthropic to its search provider.';

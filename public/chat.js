@@ -8,9 +8,10 @@ import { el, getJson, postJson, ask } from './util.js';
 import { lineReader, formatText } from './chatformat.js';
 import { markerChart, responsive, timeDomain } from './charts.js';
 import { dayNum, AI_OBS_LABEL } from './shared.js';
+import { badge, showRun, knowledgeChanged } from './grow.js';
 
 const STARTERS = ['What do my latest results say?', 'What could explain my fatigue?', 'Chart my ferritin and haemoglobin', 'I started omeprazole 20 mg on 3 March'];
-const NOTICE = 'Your messages, and the parts of your graph and records the assistant reads to answer, are sent to Anthropic\'s API (Claude). Chats are not saved to your graph: New chat or restarting Synome clears them.';
+const NOTICE = 'Your messages, and the parts of your graph and records the assistant reads to answer, are sent to Anthropic\'s API (Claude). The assistant can add missing knowledge to the graph (labelled AI-added), and with the web search switch on it runs web searches through Anthropic. Chats are not saved to your graph: New chat or restarting Synome clears them.';
 
 export function setupChat(pane, { showTab, openConsole }) {
   let info = null, busy = false, keyless = false, pendingOutcome = null, open = window.innerWidth >= 1200; // collapsed by default on narrow windows
@@ -37,7 +38,12 @@ export function setupChat(pane, { showTab, openConsole }) {
   ackBox.hidden = true;
   const foot = el('div', null, 'chat-foot');
   const buttons = el('div', null, 'toolbar');
-  buttons.append(sendBtn, stopBtn);
+  // Web search when the chat adds knowledge (add_knowledge): on by default; off here means off whatever the chat asks.
+  const web = el('input'); web.type = 'checkbox'; web.checked = true;
+  const webLabel = el('label', null, 'small muted');
+  webLabel.append(web, ' Web search when the chat adds knowledge');
+  webLabel.title = 'The chat may add missing knowledge to the graph (labelled AI-added). Untick to have it drafted without searching the web.';
+  buttons.append(sendBtn, stopBtn, webLabel);
   foot.append(ackBox, context, input, buttons);
   const body = el('div', null, 'chat-body');
   body.append(notice, log, foot);
@@ -81,7 +87,11 @@ export function setupChat(pane, { showTab, openConsole }) {
   // Blocks from formatText as DOM: text nodes, <b>, and buttons for known node references.
   function renderBlocks(box, blocks) {
     const inlineDom = (parts) => parts.map((p) => {
-      if (p.ref) { const b = button(p.label, () => { select(p.ref, 'chat'); showTab('graph'); }, 'link ref'); b.title = 'Show in the body and graph'; return b; }
+      if (p.ref) {
+        const b = button(p.label, () => { select(p.ref, 'chat'); showTab('graph'); }, 'link ref'); b.title = 'Show in the body and graph';
+        if (!p.ai) return b;
+        const w = el('span'); w.append(b, ' ', badge()); return w; // knowledge added by AI says so wherever it is named
+      }
       return p.bold != null ? el('b', p.bold) : document.createTextNode(p.text);
     });
     box.replaceChildren(...blocks.map((b) => {
@@ -166,6 +176,14 @@ export function setupChat(pane, { showTab, openConsole }) {
         extras.append(p);
         selection.dispatchEvent(new CustomEvent('hypotheses'));
       } else if (e.type === 'proposal') proposal = e.rows;
+      else if (e.type === 'growth') {
+        const r = e.run, n = r.nodes.length + r.links.length + r.ranges.length;
+        const p = el('p', null, 'small muted');
+        p.append(badge(), ` ${n ? `Added ${n} item${n === 1 ? '' : 's'} to the graph${r.nodes.length ? ` (${r.nodes.map((x) => x.name).join(', ')})` : ''}, ${r.webSearch ? 'with web search' : 'without web search'}. ` : 'Nothing new was added. '}`,
+          button('What was added', () => showRun(r), 'link'));
+        extras.append(p);
+        if (n) knowledgeChanged();
+      }
       else if (e.type === 'focus') select(e.id, 'chat');
       else if (e.type === 'image') {
         // The answer describes an image: label the whole answer, visibly.
@@ -193,7 +211,7 @@ export function setupChat(pane, { showTab, openConsole }) {
     };
     try {
       const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, selection: selection.id, asOf: asOf.date, outcome: pendingOutcome }) });
+        body: JSON.stringify({ message, selection: selection.id, asOf: asOf.date, outcome: pendingOutcome, webSearch: web.checked }) });
       if (!res.ok) {
         const b = await res.json().catch(() => ({}));
         ended = true;
@@ -241,7 +259,7 @@ export function setupChat(pane, { showTab, openConsole }) {
 
   // The first message of a session: say plainly what is sent, and send only after an explicit click.
   function askAck(message) {
-    ackBox.replaceChildren(el('p', 'Before your first message: it will be sent to Anthropic\'s API, together with the parts of your graph and records that the assistant reads to answer (for example your results, medicines and notes). Nothing else leaves this computer.'),
+    ackBox.replaceChildren(el('p', 'Before your first message: it will be sent to Anthropic\'s API, together with the parts of your graph and records that the assistant reads to answer (for example your results, medicines and notes). The assistant can also add missing knowledge to the graph (labelled AI-added, removable); with the web search switch on, it runs web searches through Anthropic for that, using only the topic\'s name. Nothing else leaves this computer.'),
       button('I understand, send it', async () => {
         try { await postJson('/api/chat/ack', {}); info.acknowledged = true; ackBox.hidden = true; turn(message); }
         catch (err) { ackBox.append(el('p', err.message, 'err')); }

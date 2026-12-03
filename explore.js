@@ -4,7 +4,7 @@
 // Wording rule (DESIGN section 6): nothing here may read as a diagnosis: no "you have", no probabilities.
 import { AS_OF } from './store.js';
 import { isRealDate, today } from './records.js';
-import { STATUS_WORDS, PRESENCE_TYPES, CAUSAL_TYPES, stateWord } from './public/shared.js';
+import { STATUS_WORDS, PRESENCE_TYPES, CAUSAL_TYPES, stateWord, AI_ADDED } from './public/shared.js';
 
 export const HOPS = 3, MAX_HOPS = 5;
 export const MAX_PATHS = 3000; // paths read per analysis (inside the engine); above it the result says it was capped
@@ -29,7 +29,8 @@ const PRESENCE = new Set(PRESENCE_TYPES);
 const SIMPLE = 'all(x IN nodes(p) WHERE single(y IN nodes(p) WHERE y = x))'; // no node twice on a path
 const SIGN = "reduce(d = 1, r IN relationships(p) | d * CASE type(r) WHEN 'RAISES' THEN 1 ELSE -1 END)";
 const STEPS = `ids: [n IN nodes(p) | elementId(n)], names: [n IN nodes(p) | n.name], types: [n IN nodes(p) | labels(n)[0]],
-    links: [r IN relationships(p) | type(r)], hows: [r IN relationships(p) | r.how], loops: [r IN relationships(p) | r.loop]`;
+    links: [r IN relationships(p) | type(r)], hows: [r IN relationships(p) | r.how], loops: [r IN relationships(p) | r.loop],
+    ais: [r IN relationships(p) | ${AI_ADDED('r')}], aiNodes: [n IN nodes(p) | ${AI_ADDED('n')}]`; // added by AI on demand (grow.js), not the seed
 // The person's records about a node as of $asOf, of the kinds in $kinds: on the node itself or on a marker that
 // MEASURES it; for a result only the latest of that marker; takings and episodes active on the date.
 // `skip`: a list variable of nodes whose records are left out (in trace-back: what is being explained).
@@ -106,8 +107,9 @@ function steps(path, start) {
   let d = start;
   return path.links.map((link, i) => {
     d *= link === 'RAISES' ? 1 : -1;
-    return { from: { id: path.ids[i], name: path.names[i], type: path.types[i] }, to: { id: path.ids[i + 1], name: path.names[i + 1], type: path.types[i + 1] },
-      sign: link === 'RAISES' ? 'raises' : 'lowers', how: path.hows[i], loop: path.loops[i] ?? null, effect: d > 0 ? 'up' : 'down' };
+    const ai = (k) => (path.aiNodes?.[k] ? { ai: true } : {});
+    return { from: { id: path.ids[i], name: path.names[i], type: path.types[i], ...ai(i) }, to: { id: path.ids[i + 1], name: path.names[i + 1], type: path.types[i + 1], ...ai(i + 1) },
+      sign: link === 'RAISES' ? 'raises' : 'lowers', how: path.hows[i], loop: path.loops[i] ?? null, effect: d > 0 ? 'up' : 'down', ...(path.ais?.[i] && { ai: true }) };
   });
 }
 const loopsOf = (ss) => [...new Set(ss.map((s) => s.loop).filter(Boolean))];
@@ -268,7 +270,7 @@ export async function whatIf(conn, params, options = {}) {
     // The shortest paths, up to 2 per direction (both directions when they disagree).
     const sorted = [...r.paths].sort((a, b) => a.hops - b.hops);
     const shownPaths = [1, -1].flatMap((d) => sorted.filter((x) => x.dir === d).slice(0, 2)).sort((a, b) => a.hops - b.hops)
-      .map((x) => { const st = steps(x, sign); return { dir: x.dir > 0 ? 'up' : 'down', hops: x.hops, steps: st, loops: loopsOf(st),
+      .map((x) => { const st = steps(x, sign); return { dir: x.dir > 0 ? 'up' : 'down', hops: x.hops, steps: st, loops: loopsOf(st), ai: st.some((t) => t.ai),
         text: [`${x.names[0]} ${stateWord(x.types[0], sign)}`, ...st.map((t) => changeWords(t.to.type, t.to.name, t.effect === 'up' ? 1 : -1))].join(' → ') }; });
     const evidence = r.type === 'Medication' ? [] : r.records.filter((x) => x.kind !== 'Taking').map((x) => ({ ...x, outcome: judgeRecord(x, r.expected) }));
     const has = (o) => evidence.some((x) => x.outcome === o);
@@ -276,7 +278,7 @@ export async function whatIf(conn, params, options = {}) {
       : has('matches') && has('contradicts') ? 'mixed' : OUTCOMES.find((o) => has(o)) ?? 'no-data';
     const note = r.type === 'Medication' ? 'Medicines are not checked against your records.'
       : outcome === 'not-checked' ? 'Recorded, but it can have other causes: not checked.' : r.expected === 'mixed' ? mixedWords(sorted) : null;
-    return { id: r.id, name: r.name, type: r.type, expected: r.expected, hops: r.hops, pathCount: r.pathCount, outcome, evidence, note,
+    return { id: r.id, name: r.name, type: r.type, expected: r.expected, hops: r.hops, pathCount: r.pathCount, outcome, evidence, note, ai: shownPaths.some((x) => x.ai),
       loops: [...new Set(shownPaths.flatMap((x) => x.loops))], paths: shownPaths };
   }).sort((a, b) => OUTCOMES.indexOf(a.outcome) - OUTCOMES.indexOf(b.outcome) || a.hops - b.hops || a.name.localeCompare(b.name));
   const n = (o) => out.rows.filter((r) => r.outcome === o).length;
@@ -320,7 +322,7 @@ export function scorePath(path, need) {
   // Context on the cause itself (a medicine taken, a symptom or condition recorded) orders and groups; context further
   // along is only shown.
   const own = nodes[0].records.filter((r) => r.verdict === 'context').map((r) => r.text);
-  return { hops: path.hops, steps: st, nodes, loops: loopsOf(st), text, support: support.size, counter: counter.size, inRange: inRange.size, context: [...context.values()], own };
+  return { hops: path.hops, steps: st, nodes, loops: loopsOf(st), ai: st.some((t) => t.ai), text, support: support.size, counter: counter.size, inRange: inRange.size, context: [...context.values()], own };
 }
 // Within a group, and to pick a cause's best path: more supporting results, then recorded context, then fewer steps, then
 // fewer results against (then fewer in range). Exactly what ORDER says.
@@ -342,7 +344,7 @@ export async function traceBack(conn, params, options = {}) {
     const scored = r.paths.map((x) => scorePath(x, r.need)).sort(byEvidence);
     const best = scored[0];
     return { id: r.id, name: r.name, type: r.type, need: r.need > 0 ? 'up' : 'down', words: causeWords(r.type, r.name, r.need), group: groupOf(best),
-      hops: best.hops, support: best.support, counter: best.counter, inRange: best.inRange, context: best.context, own: best.own, pathCount: r.pathCount, otherPaths: r.pathCount - 1, best };
+      hops: best.hops, ai: best.ai, support: best.support, counter: best.counter, inRange: best.inRange, context: best.context, own: best.own, pathCount: r.pathCount, otherPaths: r.pathCount - 1, best };
   }).sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || byEvidence(a, b) || a.name.localeCompare(b.name));
   const k = out.rows.filter((r) => r.group === 'supported').length;
   out.summary = !out.rows.length ? `The graph links nothing to ${target} within ${params.hops} step${params.hops === 1 ? '' : 's'}.`

@@ -53,6 +53,7 @@ function setupSearch(input, list) {
       li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', String(i === active));
       li.append(el('span', r.labels.join(', '), 'muted'));
+      if (r.ai) li.append(' ', el('span', 'AI-added', 'ai-added'));
       li.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the box
       li.addEventListener('click', () => pick(i));
       return li;
@@ -147,9 +148,9 @@ function setupTime(birthDate) {
 function setupProfileChange(me) {
   const dialog = $('profile-dialog'), form = dialog.querySelector('form');
   const apply = form.querySelector('button[type=submit]'), plan = $('plan'), error = dialog.querySelector('.err');
-  const confirmBox = dialog.querySelector('.reset-confirm');
-  const input = () => ({ sex: form.sex.value, birthDate: form.birthDate.value, mode: form.mode.value, confirm: form.confirm.value });
-  const stale = () => { apply.disabled = true; plan.replaceChildren(); error.textContent = ''; confirmBox.hidden = form.mode.value !== 'reset'; };
+  const confirmBoxes = dialog.querySelectorAll('.reset-confirm');
+  const input = () => ({ sex: form.sex.value, birthDate: form.birthDate.value, mode: form.mode.value, confirm: form.confirm.value, dropAdded: form.mode.value === 'reset' && form.dropAdded.checked });
+  const stale = () => { apply.disabled = true; plan.replaceChildren(); error.textContent = ''; for (const b of confirmBoxes) b.hidden = form.mode.value !== 'reset'; };
   form.addEventListener('input', stale);
   $('edit-profile').addEventListener('click', () => {
     form.reset();
@@ -169,7 +170,7 @@ function setupProfileChange(me) {
       const keep = form.mode.value === 'keep';
       if (keep && p.otherSex.length) parts.push(list('These records point at things the new body does not have. They are kept and flagged:', p.otherSex));
       if (keep && p.beforeBirth.length) parts.push(list('These are dated before the new birth date. Correct them first, or reset:', p.beforeBirth));
-      parts.push(el('p', keep ? 'Results judged against the graph\'s range are re-checked for the new sex and age. Pinned charts, saved hypotheses and AI observations are kept.' : 'Reset deletes every record, document, pinned chart, saved hypothesis and AI observation. Their files are deleted from disk too, except those that one of the last 3 store backups still uses.', keep ? 'muted' : 'err'));
+      parts.push(el('p', keep ? 'Results judged against the graph\'s range are re-checked for the new sex and age. Pinned charts, saved hypotheses, AI observations and knowledge added by AI are kept.' : `Reset deletes every record, document, pinned chart, saved hypothesis and AI observation. Their files are deleted from disk too, except those that one of the last 3 store backups still uses. Knowledge added by AI is ${form.dropAdded.checked ? 'deleted too' : 'kept'}.`, keep ? 'muted' : 'err'));
       plan.replaceChildren(...parts);
       apply.disabled = keep && p.beforeBirth.length > 0;
     } catch (err) { error.textContent = err.message; }
