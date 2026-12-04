@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { openStore, buildStore, getPart, validateProfile, hierarchy, readAtlas, getNode, coveredMeshes, search, searchQuery, schema, consoleQuery, capRows, columnOrder, plain, CONSOLE_ROWS } from '../store.js';
 import { EXAMPLES, DEMO_EXAMPLES } from '../public/console.js';
-import { createServer, safePath } from '../server.js';
+import { createServer, safePath, openerCommand, shouldOpen, parsePort } from '../server.js';
 import { saveRecords } from '../records.js';
 // No key and no network in tests, whatever the environment holds (the chat is tested with a fake client).
 delete process.env.ANTHROPIC_API_KEY;
@@ -233,6 +233,41 @@ test('API returns the shared flag for a female profile', async (t) => {
   assert.equal((await request(port, 'GET', '/models/female/ATTRIBUTION.md')).status, 200);
 });
 
+// ---------- opening the browser on npm start ----------
+test('npm start opens the browser with the platform opener, never in tests or scripted starts', () => {
+  const url = 'http://127.0.0.1:4747';
+  assert.deepEqual(openerCommand('darwin', url), ['open', [url]]);
+  assert.deepEqual(openerCommand('linux', url), ['xdg-open', [url]]);
+  assert.deepEqual(openerCommand('win32', url), ['cmd', ['/c', 'start', '', url]]);
+  assert.equal(shouldOpen({}, true), true);
+  assert.equal(shouldOpen({}, false), false, 'stdout not a terminal (piped, scripted)');
+  assert.equal(shouldOpen({}, undefined), false);
+  assert.equal(shouldOpen({ SYNOME_NO_OPEN: '1' }, true), false);
+  assert.equal(shouldOpen({ NODE_TEST_CONTEXT: 'child-v8' }, true), false);
+  assert.equal(shouldOpen({ NODE_TEST_CONTEXT: 'child' }, false), false);
+});
+
+// ---------- PORT ----------
+test('PORT must be a whole number from 1 to 65535', async () => {
+  assert.equal(parsePort(undefined), 4747);
+  assert.equal(parsePort('4791'), 4791);
+  assert.equal(parsePort('65535'), 65535);
+  for (const bad of ['abc', '0', '99999', '4791; touch x', '', ' 80', '1e3', '-1', '80.5']) assert.equal(parsePort(bad), null, bad);
+  const cwd = fs.mkdtempSync(path.join(tmp, 'port-'));
+  for (const bad of ['abc', '0', '99999', '4791; touch x']) {
+    const r = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], { cwd, env: { ...process.env, PORT: bad, SYNOME_STORE: path.join(cwd, 'store', 'synome.rl') }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let err = '';
+      child.stderr.on('data', (d) => { err += d; });
+      const timer = setTimeout(() => child.kill(), 15_000);
+      child.on('exit', (code) => { clearTimeout(timer); resolve({ code, err }); });
+    });
+    assert.equal(r.code, 1, bad);
+    assert.equal(r.err, `PORT must be a whole number from 1 to 65535 (got ${JSON.stringify(bad)}).\n`);
+  }
+  assert.deepEqual(fs.readdirSync(cwd), [], 'nothing was opened, created or run');
+});
+
 // ---------- second start ----------
 function start(env) {
   return new Promise((resolve) => {
@@ -251,7 +286,7 @@ test('a second start exits with one plain line when the store is held', async ()
   // or Connection, so the handle stays open until the test process exits (the temp dir is removed after).
   const conn = openStore(store).connect();
   buildStore(conn, { sex: 'male', birthDate: '1980-05-01' }, atlas);
-  const r = await start({ SYNOME_STORE: store, PORT: '0' });
+  const r = await start({ SYNOME_STORE: store, PORT: '65000' });
   assert.equal(r.code, 1, 'exit code (null means it hung and was killed after 15 s)');
   assert.match(r.err, /^Cannot open the store .+ If Synome is already running, use that window; otherwise another program has the file open or it is damaged\.\n$/);
   assert.equal(r.err.trim().split('\n').length, 1, r.err);
@@ -640,4 +675,25 @@ test('a store built without the fulltext index gets it at startup', async (t) =>
   const hits = await request(port, 'GET', '/api/search?q=stomach');
   assert.equal(hits.status, 200);
   assert.equal(hits.json.results[0].name, 'stomach');
+});
+
+// ---------- details pane: converted values are shown rounded, internal marks in words ----------
+test('the details pane rounds converted values and ranges and names document marks', async () => {
+  const { propRow, rangeValue } = await import('../public/graph.js');
+  assert.deepEqual(propRow('rangeLow', 145.387), ['Printed range: low', '145']);
+  assert.deepEqual(propRow('appliedHigh', 569.004), ['appliedHigh', '569']);
+  assert.deepEqual(propRow('value', 12.5), ['Value', '12.5']);
+  assert.deepEqual(propRow('aiChatConsentAt', '2026-12-03T23:43:28Z'), ['Consent to show in chat', '2026-12-03 23:43']);
+  assert.deepEqual(propRow('aiReadConsentAt', '2026-12-03T23:43:28Z'), ['Consent to read with AI', '2026-12-03 23:43']);
+  assert.deepEqual(propRow('id', 'doc:x'), ['Id', 'doc:x']);
+  assert.equal(propRow('position', 0), null, 'a chart\'s order is not shown');
+  assert.equal(propRow('spec', '{"kind":"markers"}'), null, 'the chart itself shows its spec');
+  assert.deepEqual(propRow('asOf', '2026-03-01'), ['As of', '2026-03-01']);
+  assert.deepEqual(propRow('runTopic', 'Coeliac disease'), ['Added while researching', 'Coeliac disease']);
+  assert.deepEqual(propRow('kind', 'xray-image'), ['Kind', 'X-ray image']);
+  assert.deepEqual(propRow('kind', 'lab-report'), ['Kind', 'Lab report']);
+  const { groupName } = await import('../public/graph.js');
+  assert.equal(groupName({ type: 'OF_IMAGE', out: false }), 'AI observations of this image');
+  assert.equal(rangeValue({ low: 145.387, high: 569.004, unit: 'pmol/L' }), '145–569 pmol/L');
+  assert.equal(rangeValue({ low: null, high: 5.6, unit: 'mmol/L' }), 'up to 5.6 mmol/L');
 });

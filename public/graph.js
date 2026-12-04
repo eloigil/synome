@@ -4,7 +4,7 @@
 import { selection, select, explore } from './selection.js';
 import { asOf, today } from './time.js';
 import { el, getJson } from './util.js';
-import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES, AI_OBS_LABEL } from './shared.js';
+import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES, AI_OBS_LABEL, shown, DOC_KINDS } from './shared.js';
 import { badge, growControls, runGrowth, showRun, removeItem, provenance, sourceLinks, isAiAdded } from './grow.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -30,7 +30,7 @@ const NAMES = {
   MEASURES: ['Measures', 'Measured by'], PRODUCED_BY: ['Made in', 'Makes'], OCCURS_IN: ['Happens in', 'Place of'],
   LOCATED_IN: ['Located in', 'Affected by'], INCLUDES: ['Includes', 'Part of system'], TARGETS: ['Acts on', 'Targeted by'],
   TREATS: ['Treats', 'Treated by'], HAS_RANGE: ['Normal range', 'Range of'], ENCODES: ['Encodes', 'Encoded by gene'],
-  OF: ['About', 'Your records'], FROM: ['From document', 'Records from it'], DESCRIBES: ['Describes', 'Described by'], SHOWS: ['Shows', 'In your documents and charts'],
+  OF: ['About', 'Your records'], FROM: ['From document', 'Records from it'], DESCRIBES: ['Describes', 'Described by'], OF_IMAGE: ['Image', 'AI observations of this image'], SHOWS: ['Shows', 'In your documents and charts'],
 };
 // Plain labels for the properties of personal records and documents.
 const FRIENDLY = {
@@ -38,8 +38,18 @@ const FRIENDLY = {
   originalValue: 'Value as entered', originalUnit: 'Unit as entered', rangeLow: 'Printed range: low', rangeHigh: 'Printed range: high',
   originalRangeLow: 'Printed low as entered', originalRangeHigh: 'Printed high as entered', status: 'Status', rangeSource: 'Range used',
   dose: 'Dose', severity: 'Severity', text: 'Text', note: 'Note', originalText: 'Original wording', kind: 'Kind', originalName: 'File name',
-  mime: 'File type', size: 'File size (bytes)',
+  mime: 'File type', size: 'File size (bytes)', aiReadConsentAt: 'Consent to read with AI', aiChatConsentAt: 'Consent to show in chat', asOf: 'As of', runTopic: 'Added while researching',
 };
+// Internal properties with nothing to read: a chart's order and spec (the chart itself is the display).
+const HIDDEN_PROPS = new Set(['position', 'spec']);
+// A stored timestamp in words: "2026-12-03 23:43" (UTC as stored).
+const when = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) ? `${v.slice(0, 10)} ${v.slice(11, 16)}` : v);
+// One property of a record or document as a details row: [label, text], or null when hidden. Converted values and
+// ranges are stored exact and shown rounded (shared.js shown()); timestamps shortened; a document's kind in words.
+export const propRow = (k, v) => (HIDDEN_PROPS.has(k) ? null : [Object.hasOwn(FRIENDLY, k) ? FRIENDLY[k] : k === 'id' ? 'Id' : k,
+  String(k === 'kind' && Object.hasOwn(DOC_KINDS, v) ? DOC_KINDS[v] : typeof v === 'object' && v !== null ? JSON.stringify(v) : typeof v === 'number' ? shown(v) : when(v))]);
+// A range band's limits in words: "145–569 pmol/L".
+export const rangeValue = (r) => `${r.low != null && r.high != null ? `${shown(r.low)}–${shown(r.high)}` : r.low != null ? `at least ${shown(r.low)}` : `up to ${shown(r.high)}`} ${r.unit}`;
 export const groupName = (g) => NAMES[g.type]?.[g.out ? 0 : 1] ?? (g.out ? g.type : `${g.type} (incoming)`);
 // Signed causal links get their own colour (and dash for "lowers"), so they read apart without the label.
 const SIGN = { RAISES: 'raises', LOWERS: 'lowers' };
@@ -200,7 +210,7 @@ export function showGraph(svgBox, legend, details) {
 
   // A marker's normal ranges in plain words: the band for this profile, then every band.
   const who = (r) => `${r.sex === 'any' ? 'everyone' : r.sex}, ${r.ageMax == null ? `age ${r.ageMin}+` : `age ${r.ageMin} to under ${r.ageMax}`}`;
-  const value = (r) => `${r.low != null && r.high != null ? `${r.low}–${r.high}` : r.low != null ? `at least ${r.low}` : `up to ${r.high}`} ${r.unit}`;
+  const value = rangeValue;
   const same = (a, b) => a && b && a.sex === b.sex && a.ageMin === b.ageMin;
   // A band added by an AI lookup says so, with its sources and a remove button. No band for this person: offer the lookup.
   const removeButton = (kind, id, words, label = 'Remove') => { const b = el('button', label, 'chip'); b.type = 'button'; b.title = `Remove ${words} (AI-added)`; b.addEventListener('click', () => removeItem(kind, id, words)); return b; };
@@ -291,7 +301,10 @@ export function showGraph(svgBox, legend, details) {
       row('Status', statusText(p.status, report ? p.rangeLow : p.appliedLow, report ? p.rangeHigh : p.appliedHigh, p.unit));
       for (const k of ['value', 'valueText', 'originalValue', 'originalUnit', 'status', 'appliedLow', 'appliedHigh']) skip.add(k);
     }
-    for (const [k, v] of Object.entries(p)) if (!skip.has(k)) row(Object.hasOwn(FRIENDLY, k) ? FRIENDLY[k] : k === 'id' ? 'Id' : k, typeof v === 'object' ? JSON.stringify(v) : v);
+    // A document read with AI: one line instead of the internal marks.
+    if (p.readByAi && p.readAt) row('Read with AI', `on ${when(p.readAt)}${p.readModel ? ` (${p.readModel})` : ''}`);
+    for (const k of ['readByAi', 'readAt', 'readModel']) skip.add(k);
+    for (const [k, v] of Object.entries(p)) { const r = skip.has(k) ? null : propRow(k, v); if (r) row(...r); }
     if (ranges) rangeRows(ranges, dl, node);
     if (meshes.count) {
       const on = meshes.shownOn?.length ? `, shown on: ${meshes.shownOn.slice(0, 4).join(', ')}${meshes.shownOn.length > 4 ? ` and ${meshes.shownOn.length - 4} more` : ''}` : '';

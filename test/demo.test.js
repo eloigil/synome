@@ -390,7 +390,7 @@ test('switch input is checked; restores are capped per process; old copies are r
 test('--demo without a known patient stops with one plain line', () => {
   for (const args of [['--demo'], ['--demo', 'nobody']]) {
     let out = null;
-    try { execFileSync(process.execPath, ['server.js', ...args], { cwd: root, env: { ...process.env, PORT: '0', SYNOME_STORE: path.join(tmp, 'cli', 'synome.rl') }, stdio: 'pipe' }); } catch (err) { out = err; }
+    try { execFileSync(process.execPath, ['server.js', ...args], { cwd: root, env: { ...process.env, PORT: '65000', SYNOME_STORE: path.join(tmp, 'cli', 'synome.rl') }, stdio: 'pipe' }); } catch (err) { out = err; }
     assert.equal(out?.status, 1, args.join(' '));
     assert.equal(out.stderr.toString().trim().split('\n').length, 1);
     assert.match(out.stderr.toString(), /--demo needs a demo patient: male or female/);

@@ -9,6 +9,7 @@ import { getProfile, search, NODE_ID } from './store.js';
 import { aiContent, previewRecords, isRealDate, MAX_ROWS } from './records.js';
 import { MODEL, errorWords, HIDDEN } from './chat.js';
 import { DOC_KINDS } from './public/shared.js';
+import { ageOn } from './knowledge.js';
 
 export const MAX_TOKENS = 32_000;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -98,7 +99,7 @@ export function catalogue(conn) {
 
 export function requestParams({ doc, blocks, profile, catalogueText, parts = [] }) {
   const part = doc.shows.map((s) => s.name).join(', ');
-  const context = `Synome context (from the app, not from the document): the person is ${profile.sex}, born ${profile.birthDate}. The document is a ${DOC_KINDS[doc.kind] ?? 'document'}`
+  const context = `Synome context (from the app, not from the document): the person is ${profile.sex}, aged ${ageOn(profile.birthDate, doc.date)} on the document's date. The document is a ${DOC_KINDS[doc.kind] ?? 'document'}`
     + ` dated ${doc.date} in the app (the upload date the person chose; a date printed on the document wins)${part ? `, showing the ${part}` : ''}.`
     + (parts.length ? ` Body part names in the graph around it (for findings): ${parts.join('; ')}.` : '')
     + ' Transcribe it into rows as the system prompt says.';

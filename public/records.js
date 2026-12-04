@@ -49,7 +49,7 @@ export function setupRecords(pane, { showTab, docDialog }) {
     if (reading) return flash('Another document is being read. Wait for it, or cancel it.');
     const first = !d.aiReadConsentAt; // consent to read it; showing an image to the chat is asked for separately
     const ok = await ask(first ? 'Send this document to Anthropic?' : 'Read this document again?', [d.name,
-      first ? 'To read it, Synome sends this document\'s content (the file and any pasted text) to Anthropic\'s API (Claude), with your sex, birth date and the document\'s date. Anthropic processes it to answer; nothing else from your records is sent.'
+      first ? 'To read it, Synome sends this document\'s content (the file and any pasted text) to Anthropic\'s API (Claude), with your sex and age, the document\'s date, and the body part it shows. Anthropic processes it to answer; nothing else from your records is sent.'
         : 'Its content is sent to Anthropic\'s API (Claude) again, as when you first read it.',
       'The AI only transcribes what is written; it does not interpret or diagnose. You check every row against the document before anything is saved.'], first ? 'Send and read' : 'Read again');
     if (!ok) return;

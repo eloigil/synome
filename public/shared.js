@@ -97,5 +97,5 @@ export function safeUrl(s) {
   } catch { return null; }
 }
 // The one wording of what adding knowledge sends (shown next to every action; the chat's notice says it too).
-export const GROW_NOTICE = 'Sends the topic and the names of related graph nodes to Anthropic (Claude); with web search on, the searches go through Anthropic to its search provider. None of your records or values are sent.';
+export const GROW_NOTICE = 'Sends the topic, the interest you typed (if any), the unit as written (when adding a test), the body\'s sex and the names of related graph nodes to Anthropic (Claude), no personal values; with web search on, the searches go through Anthropic to its search provider.';
 export const RANGE_NOTICE = 'Sends the test\'s name, your age and your sex to Anthropic (Claude), no values; with web search on, the searches go through Anthropic to its search provider.';

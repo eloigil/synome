@@ -187,7 +187,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
         r.pathCount > 1 ? el('span', ` · ${r.pathCount} paths`, 'muted') : '', r.ai ? ' ' : '', r.ai ? el('span', 'uses an AI-added link', 'ai-added') : '');
       const sub = el('div', null, 'sub');
       for (const x of r.evidence) {
-        const what = x.kind === 'Result' ? `Your ${x.of}: ${x.value ?? x.valueText ?? '?'}${x.unit ? ' ' + x.unit : ''} on ${x.date} (${statusWord(x.status)})`
+        const what = x.kind === 'Result' ? `Your ${x.of}: ${shown(x.value) ?? x.valueText ?? '?'}${x.unit ? ' ' + x.unit : ''} on ${x.date} (${statusWord(x.status)})`
           : `You recorded ${x.of} since ${x.date}`;
         // e.g. "your records (with ibuprofen taken): bone pain recorded"
         const plain = x.kind === 'Result' ? what.replace(/^Your /, '') : `${x.of.toLowerCase()} recorded`;
@@ -239,7 +239,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
       : ['Medication', 'Condition', 'Symptom'].includes(r.type) ? `if ${stateWord(r.type, 1)}` : stateWord(r.type, r.need === 'up' ? 1 : -1);
     const nodes = [{ ...st[0].from, note: first }, ...st.map((t) => ({ ...t.to, note: t.effect === 'up' ? '↑' : '↓' }))];
     if (data.mode === 'traceback') {
-      path.nodes.forEach((n, i) => { const v = n.records.find((x) => x.kind === 'Result'); if (v) nodes[i].note = `${nodes[i].note} · your ${v.of.toLowerCase() === n.name.toLowerCase() ? '' : `${v.of} `}${v.value ?? v.valueText} ${v.unit ?? ''}`.trimEnd(); });
+      path.nodes.forEach((n, i) => { const v = n.records.find((x) => x.kind === 'Result'); if (v) nodes[i].note = `${nodes[i].note} · your ${v.of.toLowerCase() === n.name.toLowerCase() ? '' : `${v.of} `}${shown(v.value) ?? v.valueText} ${v.unit ?? ''}`.trimEnd(); });
     }
     return nodes;
   }

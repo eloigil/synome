@@ -241,7 +241,7 @@ export function setupChat(pane, { showTab, openConsole }) {
     if (consentAsk) {
       const d = consentAsk;
       const box = el('div', null, 'chat-ack');
-      box.append(el('p', `Send the image "${d.name}" to Anthropic's API (Claude) so the chat can look at it? This is asked separately from reading a document for values. Its description will be an AI observation, not a diagnosis; the radiologist's report stays the authority.`),
+      box.append(el('p', `Send the image "${d.name}" to Anthropic's API (Claude) so the chat can look at it? The linked radiologist's report text and the document's name, date and body part are sent with it. This is asked separately from reading a document for values. Its description will be an AI observation, not a diagnosis; the radiologist's report stays the authority.`),
         button('Send this image', async () => {
           try { await postJson(`/api/documents/${encodeURIComponent(d.id)}/consent`, { consent: true }); box.remove(); turn(`Yes, you may look at the image "${d.name}" (${d.id}).`); }
           catch (err) { box.append(el('p', err.message, 'err')); }

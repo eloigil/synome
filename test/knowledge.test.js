@@ -379,7 +379,7 @@ test('a startup that cannot update the body knowledge says why in one line and e
     c.query("MATCH (p:Profile) SET p.seedVersion = 'old'");
     ${count}`);
   const r = await new Promise((resolve) => {
-    const child = spawn(process.execPath, [new URL('../server.js', import.meta.url).pathname], { env: { ...process.env, SYNOME_STORE: file, PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [new URL('../server.js', import.meta.url).pathname], { env: { ...process.env, SYNOME_STORE: file, PORT: '65000' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
     child.stderr.on('data', (d) => { err += d; });
     const timer = setTimeout(() => child.kill(), 15_000);

@@ -192,6 +192,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     const toggle = el('input');
     toggle.type = 'checkbox';
     toggle.checked = true;
+    toggle.setAttribute('aria-label', `Show ${system} system (${counts[system]} parts)`);
     toggles.set(system, toggle);
     toggle.dataset.system = system; // the demo intro shows / hides systems by name
     toggle.addEventListener('change', () => {

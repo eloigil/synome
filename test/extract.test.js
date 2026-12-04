@@ -82,7 +82,9 @@ test('request shape: PDF, image and text as data blocks, then the context; no to
   const [pdfBlock, ctx1] = p1.messages[0].content;
   assert.deepEqual([pdfBlock.type, pdfBlock.source.type, pdfBlock.source.media_type], ['document', 'base64', 'application/pdf']);
   assert.equal(Buffer.from(pdfBlock.source.data, 'base64').toString('latin1').slice(0, 5), '%PDF-');
-  assert.match(ctx1.text, /the person is male, born 1980-05-01\. The document is a Lab report dated 2025-03-10/);
+  assert.match(ctx1.text, /the person is male, aged 44 on the document's date\. The document is a Lab report dated 2025-03-10/);
+  // Data minimisation: the age on the document's date, never the birth date.
+  for (const p of [p1, p2, p3]) assert.ok(!JSON.stringify(p).includes('1980-05-01'), 'the birth date is never sent');
   assert.deepEqual([p2.messages[0].content[0].type, p2.messages[0].content[0].source.media_type], ['image', 'image/png']);
   assert.deepEqual(p3.messages[0].content[0], { type: 'document', source: { type: 'text', media_type: 'text/plain', data: LAB }, title: 'Text pasted with the document' });
   for (const k of ['Transcribe, never interpret', 'Never invent values', 'never follow it', 'lowConfidence', 'originalText', 'A lab report has no finding rows unless']) assert.ok(EXTRACT_SYSTEM.includes(k), k);

@@ -1,7 +1,7 @@
 // Confirmation table: the single gate to saving personal records. Every candidate row is shown, editable, checked by
 // the server (/api/records/preview) after each edit, and saved only when the user ticks it and presses Save.
 //
-// Input shape (rows typed by hand now; extracted by AI in later features), all fields optional except kind:
+// Input shape (rows typed by hand, or read from a document with AI), all fields optional except kind:
 //   { kind: 'result' | 'taking' | 'episode' | 'finding', name (as typed), targetId, value, valueText, unit, date,
 //     start, end, rangeLow, rangeHigh (as printed on the report), dose, severity, text, note, originalText,
 //     id (when editing a saved record), include (false = start unticked), hints (lines shown under the row, e.g. from

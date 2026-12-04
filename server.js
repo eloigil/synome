@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { openStore, validateProfile, getProfile, buildStore, getPart, ensureIndexes, getNode, coveredMeshes, search, schema, consoleQuery, resolveId, NODE_ID, REL_TYPE } from './store.js';
 import { dashboard, createChart, updateChart, deleteChart } from './dashboard.js';
 import { ensureKnowledge, markerRanges, KNOWLEDGE_LABELS } from './knowledge.js';
@@ -478,13 +479,33 @@ export function createServer(ownStore, options = {}) {
   });
 }
 
+// `npm start` opens the page in the default browser: the platform's opener, as a command and an argument array (no
+// shell string). Not for scripted starts (stdout not a terminal), tests, or SYNOME_NO_OPEN=1.
+export function openerCommand(platform, url) {
+  if (platform === 'darwin') return ['open', [url]];
+  if (platform === 'win32') return ['cmd', ['/c', 'start', '', url]]; // windowsHide below: no console window flashes
+  return ['xdg-open', [url]];
+}
+// PORT from the environment: unset = 4747; else a whole number 1-65535, or null.
+export function parsePort(v) {
+  if (v === undefined) return 4747;
+  return /^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 65535 ? Number(v) : null;
+}
+export const shouldOpen = (env, isTTY) => !!isTTY && env.SYNOME_NO_OPEN !== '1' && !env.NODE_TEST_CONTEXT;
+function openBrowser(url) {
+  if (!shouldOpen(process.env, process.stdout.isTTY)) return;
+  const [cmd, args] = openerCommand(process.platform, url);
+  try { spawn(cmd, args, { stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref(); } catch {}
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const storePath = process.env.SYNOME_STORE ?? path.join(here, 'data', 'synome.rl');
-  const port = Number(process.env.PORT ?? 4747);
-  // npm run demo:male → node server.js --demo male: a copy of that demo patient's store (the own store is not opened).
-  const url = `http://127.0.0.1:${port}`;
   // One plain line and a non-zero exit, no stack trace: the usual cause is a second start.
   const quit = (line) => { console.error(line); process.exit(1); };
+  const port = parsePort(process.env.PORT);
+  if (port === null) quit(`PORT must be a whole number from 1 to 65535 (got ${JSON.stringify(process.env.PORT)}).`);
+  // npm run demo:male → node server.js --demo male: a copy of that demo patient's store (the own store is not opened).
+  const url = `http://127.0.0.1:${port}`;
   const at = process.argv.indexOf('--demo');
   const demo = at > 0 ? process.argv[at + 1] ?? '' : null;
   if (demo !== null && !Object.hasOwn(PATIENTS, demo)) quit(`--demo needs a demo patient: ${Object.keys(PATIENTS).join(' or ')} (npm run demo:male, npm run demo:female).`);
@@ -507,5 +528,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (err.code === 'EADDRINUSE') quit(`Port ${port} is in use: Synome is already running at ${url}, or another program uses that port.`);
     quit(`Cannot start Synome: ${err.message}`);
   });
-  server.listen(port, '127.0.0.1', () => console.log(`Synome running at ${url}${demo ? ` with the demo patient ${PATIENTS[demo].name} (synthetic data, a copy in ${shown(path.join(path.dirname(path.resolve(storePath)), 'demo'))})` : ''} (chat: ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off, no ANTHROPIC_API_KEY'})`));
+  server.listen(port, '127.0.0.1', () => {
+    console.log(`Synome running at ${url}${demo ? ` with the demo patient ${PATIENTS[demo].name} (synthetic data, a copy in ${shown(path.join(path.dirname(path.resolve(storePath)), 'demo'))})` : ''} (chat: ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off, no ANTHROPIC_API_KEY'})`);
+    openBrowser(url);
+  });
 }
