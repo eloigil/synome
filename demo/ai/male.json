@@ -1,0 +1,496 @@
+{
+  "note": "Real output of the Synome chat (Claude API), captured once from a copy of this demo store and replayed by tools/build-demo.mjs through saveHypothesis. Not hand-written.",
+  "hypotheses": [
+    {
+      "question": "What could explain my fatigue in early 2026? Please save the main idea as a hypothesis I can discuss with my doctor.",
+      "model": "claude-opus-5-5",
+      "capturedAt": "2026-12-03T23:41:57Z",
+      "asOf": "2026-12-04",
+      "title": "Fatigue in early 2026: low iron and low B12, possibly from poor absorption in the gut",
+      "text": "Idea to discuss with my doctor (AI-written, not a diagnosis; the graph's biology is AI-drafted and unverified).\n\nMy fatigue (recorded since 2024-06-10) was present in early 2026. My lab results from 2026-02-23 showed: haemoglobin 119 g/L (low), ferritin 9 µg/L (low), serum iron 6 µmol/L (low), transferrin saturation 8 % (low), RDW 17.2 % (high), vitamin B12 124 pmol/L (low), vitamin D 27 nmol/L (low), folate 4.1 µg/L (in range, near the bottom), and tissue transglutaminase IgA 94 U/mL (high). TSH was 2 mU/L (in range).\n\nIn the graph, poor gut absorption links to fatigue in these ways: coeliac disease lowers iron absorption, which lowers iron and haemoglobin and raises fatigue; coeliac disease also leads to malabsorption, which lowers vitamin B12 absorption. Omeprazole (taken since 2023-02-06) lowers stomach acid, which the graph also links to lower B12 absorption. Coeliac disease was later recorded on 2026-04-20, after a duodenal biopsy on 2026-04-14 showing partial villous atrophy (Marsh 3a).\n\nSince treatment started on 2026-04-20 (gluten-free diet, iron, B12 injections, vitamin D), results on 2026-11-16 were in range for haemoglobin (137 g/L), ferritin (34 µg/L) and B12, while tTG IgA (12 U/mL) and vitamin D are still outside the range.\n\nQuestions for my doctor: Does this explain my fatigue in early 2026? Is the fatigue better now? Should omeprazole still be reviewed for its effect on B12? What about the still-low vitamin D and the still-raised tTG IgA?",
+      "about": [
+        {
+          "key": "rec:4511eec7-da3a-49ce-85cf-ac5cde567601",
+          "name": "Vitamin B12 124 pmol/L · 2026-02-23 · Low"
+        },
+        {
+          "key": "rec:7ae8ba2b-2e08-4700-871d-a47f1298917a",
+          "name": "Ferritin 9 µg/L · 2026-02-23 · Low"
+        },
+        {
+          "key": "rec:2fb2e9a9-a53a-4098-80b5-21357c5b35fe",
+          "name": "Haemoglobin 119 g/L · 2026-02-23 · Low"
+        },
+        {
+          "key": "marker:ttg-iga",
+          "name": "Tissue transglutaminase IgA"
+        },
+        {
+          "key": "medication:omeprazole",
+          "name": "Omeprazole"
+        },
+        {
+          "key": "marker:vitamin-b12",
+          "name": "Vitamin B12"
+        },
+        {
+          "key": "marker:haemoglobin",
+          "name": "Haemoglobin"
+        },
+        {
+          "key": "marker:ferritin",
+          "name": "Ferritin"
+        },
+        {
+          "key": "condition:coeliac-disease",
+          "name": "Coeliac disease"
+        },
+        {
+          "key": "symptom:fatigue",
+          "name": "Fatigue"
+        }
+      ]
+    }
+  ],
+  "growth": [
+    {
+      "request": {
+        "mode": "expand",
+        "id": "condition:coeliac-disease",
+        "interest": "blood tests for it and what it does to iron, vitamin B12 and vitamin D",
+        "webSearch": true
+      },
+      "model": "claude-opus-5-5",
+      "capturedAt": "2026-12-03T23:46:26Z",
+      "proposal": {
+        "summary": "I added the main coeliac disease blood tests: endomysial antibodies, deamidated gliadin peptide IgG and tTG IgG. I also added IgA deficiency, which can make the usual tTG-IgA test falsely negative. I linked coeliac disease to low iron and ferritin, vitamin B12 deficiency and vitamin D deficiency, and to their effects on bones and blood.",
+        "nodes": [
+          {
+            "ref": "molecule:coeliac-antibodies",
+            "label": "Molecule",
+            "name": "Coeliac autoantibodies",
+            "aliases": [
+              "celiac antibodies",
+              "anti-tTG antibodies",
+              "endomysial antibodies",
+              "anti-DGP antibodies"
+            ],
+            "description": "Antibodies the immune system makes against gluten pieces and the body's own gut enzyme when someone with coeliac disease eats gluten.",
+            "reason": "Added when you expanded Coeliac disease, because the blood tests for it measure these antibodies.",
+            "unit": null,
+            "altUnit": null,
+            "altFactor": null,
+            "drugClass": null,
+            "sex": "any",
+            "sources": [
+              "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9275736/",
+              "https://mitohealth.com/guide/how-to-test-for-celiac-disease"
+            ]
+          },
+          {
+            "ref": "molecule:gluten",
+            "label": "Molecule",
+            "name": "Gluten",
+            "aliases": [
+              "gliadin",
+              "wheat protein"
+            ],
+            "description": "A protein in wheat, barley and rye that triggers the immune reaction in coeliac disease.",
+            "reason": "Added when you expanded Coeliac disease, because gluten in the diet drives the disease and its antibody tests.",
+            "unit": null,
+            "altUnit": null,
+            "altFactor": null,
+            "drugClass": null,
+            "sex": "any",
+            "sources": [
+              "https://pmc.ncbi.nlm.nih.gov/articles/PMC11692684/"
+            ]
+          },
+          {
+            "ref": "marker:ema-iga",
+            "label": "Marker",
+            "name": "Endomysial antibodies (IgA)",
+            "aliases": [
+              "EMA",
+              "EmA",
+              "IgA EMA",
+              "anti-endomysial antibodies"
+            ],
+            "description": "A blood test for antibodies against the gut lining that is used to confirm coeliac disease.",
+            "reason": "Added when you expanded Coeliac disease, because guidelines use this test when tTG-IgA is weakly positive.",
+            "unit": null,
+            "altUnit": null,
+            "altFactor": null,
+            "drugClass": null,
+            "sex": "any",
+            "sources": [
+              "https://www.nice.org.uk/guidance/ng20/resources/coeliac-disease-recognition-assessment-and-management-pdf-1837325178565",
+              "https://mitohealth.com/guide/how-to-test-for-celiac-disease"
+            ]
+          },
+          {
+            "ref": "marker:dgp-igg",
+            "label": "Marker",
+            "name": "Deamidated gliadin peptide IgG",
+            "aliases": [
+              "DGP IgG",
+              "anti-DGP IgG",
+              "deamidated gliadin antibodies"
+            ],
+            "description": "A blood test for IgG antibodies against altered gluten pieces, used to test for coeliac disease when IgA is low.",
+            "reason": "Added when you expanded Coeliac disease, because this test is used when total IgA is low.",
+            "unit": null,
+            "altUnit": null,
+            "altFactor": null,
+            "drugClass": null,
+            "sex": "any",
+            "sources": [
+              "https://celiac.org/about-celiac-disease/screening-and-diagnosis/screening/",
+              "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9275736/"
+            ]
+          },
+          {
+            "ref": "marker:ttg-igg",
+            "label": "Marker",
+            "name": "Tissue transglutaminase IgG",
+            "aliases": [
+              "tTG-IgG",
+              "anti-tTG IgG"
+            ],
+            "description": "A blood test for IgG antibodies against a gut enzyme, used to test for coeliac disease in people with low IgA.",
+            "reason": "Added when you expanded Coeliac disease, because this test replaces tTG-IgA when total IgA is low.",
+            "unit": null,
+            "altUnit": null,
+            "altFactor": null,
+            "drugClass": null,
+            "sex": "any",
+            "sources": [
+              "https://celiac.org/about-celiac-disease/screening-and-diagnosis/screening/"
+            ]
+          },
+          {
+            "ref": "condition:iga-deficiency",
+            "label": "Condition",
+            "name": "IgA deficiency",
+            "aliases": [
+              "selective IgA deficiency",
+              "low IgA"
+            ],
+            "description": "A condition in which the body makes little or no immunoglobulin A, which can make IgA-based coeliac tests falsely negative.",
+            "reason": "Added when you expanded Coeliac disease, because total IgA is checked together with tTG-IgA to rule this out.",
+            "unit": null,
+            "altUnit": null,
+            "altFactor": null,
+            "drugClass": null,
+            "sex": "any",
+            "sources": [
+              "https://www.nice.org.uk/guidance/ng20/resources/coeliac-disease-recognition-assessment-and-management-pdf-1837325178565",
+              "https://celiac.org/about-celiac-disease/screening-and-diagnosis/screening/",
+              "https://mitohealth.com/guide/how-to-test-for-celiac-disease"
+            ]
+          }
+        ],
+        "links": [
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "molecule:coeliac-antibodies",
+            "how": "The immune reaction to gluten produces antibodies against tissue transglutaminase, endomysium and gliadin pieces.",
+            "reason": "Added when you expanded Coeliac disease: these antibodies are the basis of its blood tests.",
+            "sources": [
+              "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9275736/"
+            ]
+          },
+          {
+            "from": "molecule:gluten",
+            "type": "RAISES",
+            "to": "molecule:coeliac-antibodies",
+            "how": "In coeliac disease, eating gluten keeps antibody production going, and the levels fall on a gluten-free diet.",
+            "reason": "Added when you expanded Coeliac disease: the antibody tests only work while gluten is being eaten.",
+            "sources": [
+              "https://pmc.ncbi.nlm.nih.gov/articles/PMC11692684/"
+            ]
+          },
+          {
+            "from": "molecule:gluten",
+            "type": "RAISES",
+            "to": "condition:coeliac-disease",
+            "how": "Gluten sets off the immune reaction that damages the small intestine lining.",
+            "reason": "Added when you expanded Coeliac disease: gluten is its trigger.",
+            "sources": [
+              "https://pmc.ncbi.nlm.nih.gov/articles/PMC11692684/"
+            ]
+          },
+          {
+            "from": "marker:ema-iga",
+            "type": "MEASURES",
+            "to": "molecule:coeliac-antibodies",
+            "how": null,
+            "reason": "Added when you expanded Coeliac disease: EMA is one of the antibody tests for it.",
+            "sources": [
+              "https://www.nice.org.uk/guidance/ng20/resources/coeliac-disease-recognition-assessment-and-management-pdf-1837325178565"
+            ]
+          },
+          {
+            "from": "marker:dgp-igg",
+            "type": "MEASURES",
+            "to": "molecule:coeliac-antibodies",
+            "how": null,
+            "reason": "Added when you expanded Coeliac disease: DGP IgG is one of the antibody tests for it.",
+            "sources": [
+              "https://celiac.org/about-celiac-disease/screening-and-diagnosis/screening/"
+            ]
+          },
+          {
+            "from": "marker:ttg-igg",
+            "type": "MEASURES",
+            "to": "molecule:coeliac-antibodies",
+            "how": null,
+            "reason": "Added when you expanded Coeliac disease: tTG IgG is one of the antibody tests for it.",
+            "sources": [
+              "https://celiac.org/about-celiac-disease/screening-and-diagnosis/screening/"
+            ]
+          },
+          {
+            "from": "marker:ttg-iga",
+            "type": "MEASURES",
+            "to": "molecule:coeliac-antibodies",
+            "how": null,
+            "reason": "Added when you expanded Coeliac disease: tTG-IgA is the first-line antibody test for it.",
+            "sources": [
+              "https://www.nice.org.uk/guidance/ng20/resources/coeliac-disease-recognition-assessment-and-management-pdf-1837325178565"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "marker:ema-iga",
+            "how": "Untreated coeliac disease makes endomysial antibodies appear in the blood.",
+            "reason": "Added when you expanded Coeliac disease: a positive EMA supports the diagnosis.",
+            "sources": [
+              "https://www.nice.org.uk/guidance/ng20/resources/coeliac-disease-recognition-assessment-and-management-pdf-1837325178565"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "marker:dgp-igg",
+            "how": "Untreated coeliac disease raises IgG antibodies against deamidated gliadin.",
+            "reason": "Added when you expanded Coeliac disease: DGP IgG is raised in the disease.",
+            "sources": [
+              "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9275736/"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "marker:ttg-igg",
+            "how": "Untreated coeliac disease raises IgG antibodies against tissue transglutaminase.",
+            "reason": "Added when you expanded Coeliac disease: tTG IgG is raised in the disease.",
+            "sources": [
+              "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9275736/"
+            ]
+          },
+          {
+            "from": "condition:iga-deficiency",
+            "type": "LOWERS",
+            "to": "marker:iga",
+            "how": "The body makes little or no IgA, so total IgA in the blood is low.",
+            "reason": "Added when you expanded Coeliac disease: total IgA is measured alongside tTG-IgA.",
+            "sources": [
+              "https://celiac.org/about-celiac-disease/screening-and-diagnosis/screening/"
+            ]
+          },
+          {
+            "from": "condition:iga-deficiency",
+            "type": "LOWERS",
+            "to": "marker:ttg-iga",
+            "how": "Without IgA, IgA-class coeliac antibodies cannot form, so the test can read falsely low.",
+            "reason": "Added when you expanded Coeliac disease: this is why IgG-based tests are used when IgA is low.",
+            "sources": [
+              "https://celiac.org/about-celiac-disease/screening-and-diagnosis/screening/",
+              "https://mitohealth.com/guide/how-to-test-for-celiac-disease"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "condition:iron-deficiency-anaemia",
+            "how": "Damage to the duodenum, where most iron is absorbed, leads to iron deficiency and anaemia.",
+            "reason": "Added when you expanded Coeliac disease: iron deficiency anaemia is one of its most common signs.",
+            "sources": [
+              "https://coeliac.ie/healthcare-professionals/nutritional-deficiencies/",
+              "https://www.mdpi.com/2036-7422/15/4/61"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "LOWERS",
+            "to": "marker:ferritin",
+            "how": "Poor iron absorption uses up the body's iron stores, so ferritin falls.",
+            "reason": "Added when you expanded Coeliac disease: ferritin is checked at diagnosis.",
+            "sources": [
+              "https://coeliac.ie/healthcare-professionals/nutritional-deficiencies/"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "condition:vitamin-b12-deficiency",
+            "how": "Gut damage and malabsorption can lead to low vitamin B12.",
+            "reason": "Added when you expanded Coeliac disease: B12 deficiency is common in newly diagnosed coeliac disease.",
+            "sources": [
+              "https://coeliac.ie/healthcare-professionals/nutritional-deficiencies/",
+              "https://scholarworks.lib.csusb.edu/cgi/viewcontent.cgi?article=3506&context=etd"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "LOWERS",
+            "to": "marker:vitamin-b12",
+            "how": "Malabsorption can lower blood vitamin B12 levels.",
+            "reason": "Added when you expanded Coeliac disease: vitamin B12 is tested at diagnosis.",
+            "sources": [
+              "https://coeliac.ie/healthcare-professionals/nutritional-deficiencies/"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "condition:folate-deficiency",
+            "how": "Damage to the upper small intestine reduces folate absorption.",
+            "reason": "Added when you expanded Coeliac disease: folate deficiency is common at diagnosis.",
+            "sources": [
+              "https://coeliac.ie/healthcare-professionals/nutritional-deficiencies/"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "condition:vitamin-d-deficiency",
+            "how": "Fat malabsorption reduces the uptake of fat-soluble vitamin D.",
+            "reason": "Added when you expanded Coeliac disease: vitamin D deficiency is a common effect.",
+            "sources": [
+              "https://www.mdpi.com/2036-7422/15/4/61",
+              "https://pmc.ncbi.nlm.nih.gov/articles/PMC11692684/"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "LOWERS",
+            "to": "marker:vitamin-d",
+            "how": "Poor absorption of vitamin D lowers the blood 25-hydroxy vitamin D level.",
+            "reason": "Added when you expanded Coeliac disease: vitamin D levels are often low.",
+            "sources": [
+              "https://pmc.ncbi.nlm.nih.gov/articles/PMC11692684/"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "condition:osteoporosis",
+            "how": "Low vitamin D and calcium absorption lead to bone loss.",
+            "reason": "Added when you expanded Coeliac disease: higher rates of osteoporosis are seen in coeliac disease.",
+            "sources": [
+              "https://www.mdpi.com/2036-7422/15/4/61",
+              "https://pmc.ncbi.nlm.nih.gov/articles/PMC11692684/"
+            ]
+          },
+          {
+            "from": "condition:coeliac-disease",
+            "type": "RAISES",
+            "to": "condition:anaemia",
+            "how": "Low iron, folate or vitamin B12 from malabsorption reduces red blood cell production.",
+            "reason": "Added when you expanded Coeliac disease: anaemia is a common presenting feature.",
+            "sources": [
+              "https://www.mdpi.com/2036-7422/15/4/61"
+            ]
+          }
+        ],
+        "ranges": []
+      },
+      "sources": [
+        [
+          "https://www.nice.org.uk/guidance/ng20/resources/coeliac-disease-recognition-assessment-and-management-pdf-1837325178565",
+          "Coeliac disease: recognition, assessment and management"
+        ],
+        [
+          "https://celiac.org/about-celiac-disease/screening-and-diagnosis/screening/",
+          "Celiac Disease Screening"
+        ],
+        [
+          "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9275736/",
+          "The correct way Celiac Disease diagnosis passes through DGP IgG levels in children"
+        ],
+        [
+          "https://welltory.com/blog/celiac-disease-test",
+          "Celiac disease test: blood tests, biopsy, and timing"
+        ],
+        [
+          "https://mitohealth.com/guide/how-to-test-for-celiac-disease",
+          "How to Test for Celiac Disease: tTG-IgA, Genetics, and Biopsy (2026)"
+        ],
+        [
+          "https://www.letsgoglutenfree.com/blog/understanding-celiac-blood-work/",
+          "Celiac Blood Work Explained: Lab Tests Decoded by an RN"
+        ],
+        [
+          "https://checkgluten.com/blog/celiac-disease-blood-test-guide-what-to-expect/",
+          "Celiac Disease Blood Test: The Complete Guide to Testing, Results & What They Mean (2026)"
+        ],
+        [
+          "https://vitalibrary.com/celiac-disease-antibody-panel-ttg-iga-ema-dgp-total/",
+          "Celiac Disease Antibody Panel: tTG-IgA, EMA, DGP, Total IgA, and Diagnosis - VitaLibrary"
+        ],
+        [
+          "https://allhealthandcare.co.uk/resources/coeliac-blood-test-results-explained",
+          "Coeliac Blood Test Results Explained"
+        ],
+        [
+          "https://www.droracle.ai/articles/856473/what-are-all-the-potential-blood-tests-for-celiac",
+          "What are all the potential blood tests for celiac disease?"
+        ],
+        [
+          "https://coeliac.ie/healthcare-professionals/nutritional-deficiencies/",
+          "Nutritional Deficiencies - Coeliac Society Of Ireland"
+        ],
+        [
+          "https://en.wikipedia.org/wiki/Gluten-sensitive_enteropathy%E2%80%93associated_conditions",
+          "Gluten-sensitive enteropathy%E2%80%93associated conditions"
+        ],
+        [
+          "https://www.mdpi.com/2036-7422/15/4/61",
+          "Nutritional Consequences of Celiac Disease and Gluten-Free Diet"
+        ],
+        [
+          "https://scholarworks.lib.csusb.edu/cgi/viewcontent.cgi?article=3506&context=etd",
+          "Micronutrient Deficiencies in Celiac Disease: Systematic Review"
+        ],
+        [
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC11692684/",
+          "Impact of a Gluten-Free Diet in Adults With Celiac Disease: Nutritional Deficiencies and Challenges - PMC"
+        ],
+        [
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC6895422/",
+          "Celiac Disease: Extraintestinal Manifestations and Associated Conditions - PMC"
+        ],
+        [
+          "https://en.wikipedia.org/wiki/Coeliac_disease",
+          "Coeliac disease"
+        ],
+        [
+          "https://bgapc.com/celiac-disease-and-nutrient-deficiencies/",
+          "Celiac Disease and Nutrient Deficiencies: What You Need to Know - Birmingham Gastroenterology Associates"
+        ],
+        [
+          "https://www.beyondceliac.org/research-news/studies-point-to-diet-deficiencies/",
+          "Two new studies point to diet deficiencies in celiac disease"
+        ],
+        [
+          "https://bidmc.org/news-stories/all-news-stories/stories/2022/02/common-nutritional-deficiencies-in-people-with-celiac-disease",
+          "Nutritional Deficiencies in Celiac Disease"
+        ]
+      ]
+    }
+  ]
+}

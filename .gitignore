@@ -11,3 +11,7 @@ raw/
 *.blend
 *.blend1
 .DS_Store
+# demo builds in progress and Relate side files next to the committed demo stores
+demo/.build-*/
+demo/docs/.tmp-*/
+demo/**/*.rl.backup-*

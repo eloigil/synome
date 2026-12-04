@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { withToken, keepToken } from './token.js';
 import { execFileSync } from 'node:child_process';
 import { openStore, buildStore, getNode, consoleQuery, readAtlas } from '../store.js';
 import { previewRecords, saveRecords, listRecords, deleteRecord, stateAt, createDocument, deleteDocument, changeProfile,
@@ -263,7 +264,8 @@ test('sniffing by content, not by declared type', () => {
 
 function request(port, method, urlPath, { body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: withToken(port, headers) }, (res) => {
+      keepToken(port, res);
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {

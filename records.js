@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { markerRanges, replaceKnowledge, SEED, LABELS } from './knowledge.js';
-import { AI_ADDED, isAiAdded, SEVERITIES, DOC_KINDS, MAX_FILE, MAX_FILE_TEXT, STATUS_WORDS, own, parseNumber, looksNumeric, isYesNo, yesNoValue } from './public/shared.js';
+import { AI_ADDED, isAiAdded, SEVERITIES, DOC_KINDS, MAX_FILE, MAX_FILE_TEXT, STATUS_WORDS, own, parseNumber, looksNumeric, isYesNo, yesNoValue, shown } from './public/shared.js';
 import { getProfile, buildAnatomy, readAtlas, coveredMeshes, search, plain, NODE_ID } from './store.js';
 
 export const KINDS = {
@@ -233,7 +233,7 @@ export function normalize(conn, profile, row, { documentId = null } = {}) {
   return { ...out, errors, warnings };
 }
 
-const fmt = (n) => (n == null ? '' : String(n));
+const fmt = (n) => (n == null ? '' : String(shown(n)));
 export function recordName(r) {
   const t = r.target?.name ?? r.typedName ?? '?';
   const span = `${r.start ?? '?'}${r.end ? ` to ${r.end}` : ' onwards'}`;

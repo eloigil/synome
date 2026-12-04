@@ -4,7 +4,7 @@
 import { selection, select } from './selection.js';
 import { asOf, recordsChanged } from './time.js';
 import { openConfirm } from './confirm.js';
-import { el, getJson, postJson, ask } from './util.js';
+import { el, getJson, postJson, ask, flash, apiFetch } from './util.js';
 import { lineReader, formatText } from './chatformat.js';
 import { markerChart, responsive, timeDomain } from './charts.js';
 import { dayNum, AI_OBS_LABEL } from './shared.js';
@@ -210,7 +210,7 @@ export function setupChat(pane, { showTab, openConsole }) {
       else if (e.type === 'error') { ended = true; failWith(e.message, e.retry !== false); showUsage(e.usage); }
     };
     try {
-      const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const res = await apiFetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, selection: selection.id, asOf: asOf.date, outcome: pendingOutcome, webSearch: web.checked }) });
       if (!res.ok) {
         const b = await res.json().catch(() => ({}));
@@ -305,4 +305,13 @@ export function setupChat(pane, { showTab, openConsole }) {
     if (info.messages) log.append(el('p', 'An earlier conversation is still in the chat\'s memory on the server (not shown here). Press New chat to clear it.', 'muted small'));
     log.append(starters());
   })();
+  // A suggested question (the demo intro): put in the box for the person to send; never sent by itself.
+  return {
+    prefill(text) {
+      setOpen(true);
+      if (keyless || !info?.available) return flash('The chat needs an Anthropic API key: see the chat pane for how to add one.');
+      input.value = text;
+      input.focus();
+    },
+  };
 }

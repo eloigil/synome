@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { withToken, keepToken } from './token.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { openStore, buildStore, consoleQuery, resolveId, coveredMeshes, getNode } from '../store.js';
 import { createDocument, deleteDocument, saveRecords, changeProfile, listRecords, profileChangePlan, AI_LIMITS, imageSize, pdfPages } from '../records.js';
@@ -219,7 +220,8 @@ test('an injection document cannot cause any write in the extraction path', asyn
 // ---------- HTTP ----------
 function request(port, method, urlPath, body) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: body === undefined ? {} : { 'Content-Type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: withToken(port, body === undefined ? {} : { 'Content-Type': 'application/json' }) }, (res) => {
+      keepToken(port, res);
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => { const t = Buffer.concat(chunks).toString('utf8'); let json; try { json = JSON.parse(t); } catch {} resolve({ status: res.statusCode, json }); });

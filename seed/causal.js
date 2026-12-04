@@ -584,6 +584,7 @@ export default [
   ['condition:muscle-injury', '+', 'condition:rhabdomyolysis', 'A severe crush injury can break down large amounts of muscle.'],
   ['condition:muscle-injury', '+', 'symptom:muscle-pain', 'The injured muscle hurts, especially when used.'],
   ['condition:muscle-injury', '+', 'symptom:bruising', 'Torn small vessels bleed into the muscle.'],
+  ['condition:muscle-injury', '+', 'symptom:swelling', 'Blood and fluid collect in and around the injured muscle.'],
   ['condition:muscle-injury', '+', 'symptom:limited-movement', 'Pain and damage limit movement.'],
   ['condition:rhabdomyolysis', '+', 'molecule:creatine-kinase', 'Huge amounts of CK leak from broken-down muscle.'],
   ['condition:rhabdomyolysis', '+', 'molecule:myoglobin', 'Myoglobin floods the blood.'],

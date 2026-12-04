@@ -335,12 +335,35 @@
   dialog.builder .chosen { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
   dialog.builder .hits { list-style: none; margin: 2px 0 0; padding: 0; max-height: 180px; overflow: auto; }
   dialog.builder .hits li { padding: 2px 0; }
+  /* First run: three choices. Demo patients: a banner that always says the data is synthetic, and a floating intro. */
+  #first-run { width: min(560px, 94vw); }
+  #first-run h2 { margin: 0; } #first-run h3 { margin: 0; font-size: 15px; }
+  .demo-choices { display: grid; gap: 8px; margin: 12px 0 16px; }
+  .demo-choices button { text-align: left; display: grid; gap: 2px; padding: 8px 12px; }
+  .demo-choices button span { font-weight: normal; font-size: 12px; }
+  #profile-form { border-top: 1px solid var(--line); padding-top: 14px; }
+  #demo-banner { flex-basis: 100%; order: -1; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: -8px -16px 0; padding: 5px 16px; background: #3a3112; border-bottom: 1px solid var(--accent); color: var(--text); font-size: 13px; }
+  #demo-banner[hidden] { display: none; }
+  #demo-banner b { color: var(--accent); }
+  #demo-banner button { padding: 2px 10px; font-size: 12px; }
+  #demo-intro { font-size: 13px; position: fixed; left: 16px; bottom: 44px; top: auto; margin: 0; width: min(440px, calc(100vw - 32px)); max-height: 72vh; overflow: auto; z-index: 20; padding: 14px 18px; box-shadow: 0 10px 30px rgb(0 0 0 / .5); border-color: var(--accent); }
+  #demo-intro h2 { margin: 0 32px 4px 0; font-size: 16px; }
+  #demo-intro p { margin: 4px 0; }
+  #demo-intro ol { margin: 8px 0 4px; padding-left: 22px; display: grid; gap: 6px; }
+  #demo-intro ol button { text-align: left; font-weight: normal; padding: 3px 8px; font-size: 13px; }
+  #demo-intro .close { position: absolute; top: 8px; right: 10px; }
+  /* Below 1280 px the intro sits on the right, so the body stays in view. */
+  @media (max-width: 1279px) { #demo-intro { left: auto; right: 16px; } }
+  #demo-switch { width: min(520px, 94vw); }
+  #demo-switch .buttons { display: grid; gap: 8px; margin: 10px 0; }
+  code { font: 12px ui-monospace, Menlo, monospace; background: var(--bg); padding: 1px 4px; border-radius: 3px; }
   @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr) auto; } #chat-pane { width: 320px; } }
   @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr auto; } #chat-pane { width: auto; max-height: 60vh; border-left: 0; border-top: 1px solid var(--line); } #right { border-left: 0; border-top: 1px solid var(--line); } #console[open] { grid-template-columns: 1fr; } #console .schema { display: none; } }
 </style>
 </head>
 <body>
 <header>
+  <div id="demo-banner" role="note" hidden></div>
   <h1>Synome</h1>
   <div class="views" role="tablist" aria-label="View">
     <button type="button" role="tab" id="view-body" aria-controls="body-view" aria-selected="true">Body</button>
@@ -389,9 +412,12 @@
   Female body: HuBMAP Human Reference Atlas 3D reference objects, <a href="/models/female/ATTRIBUTION.md">CC BY 4.0</a>.
 </footer>
 
-<dialog id="first-run">
+<dialog id="first-run" aria-labelledby="first-run-title">
+  <h2 id="first-run-title">Welcome to Synome</h2>
+  <p class="muted" style="margin:4px 0 0">A graph of the human body linked to one person's health records, on this computer. Explore a synthetic demo patient, or set up your own.</p>
+  <div class="demo-choices" id="demo-choices"></div>
   <form id="profile-form">
-    <h2 style="margin:0">Set up your body</h2>
+    <h3>Start with my own profile</h3>
     <p class="muted" style="margin:0">This builds your private graph on this computer.</p>
     <fieldset>
       <legend>Sex</legend>
@@ -402,6 +428,17 @@
     <p id="form-error" role="alert"></p>
     <button type="submit">Build my graph</button>
   </form>
+</dialog>
+
+<dialog id="demo-intro" aria-labelledby="demo-intro-title"></dialog>
+
+<dialog id="demo-switch" aria-label="Switch patient">
+  <h2 style="margin:0">Switch patient</h2>
+  <p class="muted demo-where"></p>
+  <div class="buttons"></div>
+  <p class="muted small">From a terminal, each of these starts Synome on one of them: <code>npm run demo:male</code>, <code>npm run demo:female</code>, <code>npm start</code> (your own data). The demo stores in the project folder are never changed: each demo runs on a copy.</p>
+  <p class="err" role="alert"></p>
+  <div class="dialog-buttons"><button type="button" class="cancel secondary">Close</button></div>
 </dialog>
 
 <dialog id="doc-dialog" aria-label="Add a document">

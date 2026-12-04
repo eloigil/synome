@@ -48,8 +48,12 @@ export const looksNumeric = (v) => typeof v === 'string' && /^\s*[-+]?[\d.,'’_
 // "High (normal up to 5 IU/L)", "In range (normal …)", "No range".
 export const STATUS_WORDS = { low: 'Low', high: 'High', normal: 'In range', unknown: 'No range' };
 const WORDS = STATUS_WORDS;
+// A number for display: a value converted from another unit (more than 2 decimals, e.g. 145.387) is shown to 3
+// significant figures, or whole when larger ("145"); anything as typed stays as it is. Stored values stay exact.
+export const shown = (n) => (typeof n === 'number' && !Number.isInteger(n) && String(n).split('.')[1]?.length > 2
+  ? Number(n.toPrecision(Math.max(3, Math.floor(Math.log10(Math.abs(n))) + 1))) : n);
 export const normalText = (low, high, unit) => (low == null && high == null ? ''
-  : `${low != null && high != null ? `${low}–${high}` : low != null ? `at least ${low}` : `up to ${high}`}${unit ? ' ' + unit : ''}`);
+  : `${low != null && high != null ? `${shown(low)}–${shown(high)}` : low != null ? `at least ${shown(low)}` : `up to ${shown(high)}`}${unit ? ' ' + unit : ''}`);
 export function statusText(status, low, high, unit) {
   const words = own(WORDS, status) ? WORDS[status] : 'No range';
   const n = status === 'unknown' ? '' : normalText(low, high, unit);
@@ -58,7 +62,7 @@ export function statusText(status, low, high, unit) {
 // A value with its unit; a converted value also as entered: "14 g/dL = 140 g/L".
 export const valueWithUnit = (r) => (r.value == null ? r.valueText ?? ''
   : isYesNo(r.unit) && (r.value === 0 || r.value === 1) ? (r.value ? 'positive' : 'negative')
-  : `${r.originalUnit ? `${r.originalValue} ${r.originalUnit} = ` : ''}${r.value}${r.unit ? ' ' + r.unit : ''}`);
+  : `${r.originalUnit ? `${shown(r.originalValue)} ${r.originalUnit} = ` : ''}${shown(r.value)}${r.unit ? ' ' + r.unit : ''}`);
 
 // Yes/no tests (unit "result (0 negative, 1 positive)"): the words "negative" / "positive" mean 0 / 1.
 export const isYesNo = (unit) => typeof unit === 'string' && unit.startsWith('result (0 negative, 1 positive)');

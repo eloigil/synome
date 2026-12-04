@@ -1,0 +1,54 @@
+%PDF-1.4
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 1216 >>
+stream
+0.75 0.1 0.1 rg
+BT /F2 10 Tf 40 812 Td (Synthetic demo document – not a real patient) Tj ET
+BT /F2 10 Tf 40 798 Td (Document de demostració sintètic – no és un pacient real) Tj ET
+0 0 0 rg
+BT /F2 15 Tf 40 775 Td (Atenció primària – nota de visita) Tj ET
+0.6 w 40 748 m 555 748 l S
+BT /F1 10 Tf 40 732 Td (Pacient: Nora Castell   ·   Data de naixement: 22/07/1993   ·   Data: 15/06/2026) Tj ET
+0.75 0.1 0.1 rg
+BT /F1 9 Tf 40 30 Td (Synthetic demo document – not a real patient. Invented values for the Synome demo.) Tj ET
+BT /F1 9 Tf 40 18 Td (Document de demostració sintètic – no és un pacient real.) Tj ET
+0 0 0 rg
+BT /F1 11 Tf 40 700 Td (Motiu: revisió de l'analítica del 08/06/2026. Menstruacions abundants des de juny de 2025) Tj ET
+BT /F1 11 Tf 40 685 Td (\(canvia de compresa cada 2 hores els dos primers dies\). Corredora de muntanya.) Tj ET
+BT /F1 11 Tf 40 662 Td (Ferritina 11 µg/L i saturació de transferrina 12 %: dèficit de ferro sense anèmia) Tj ET
+BT /F1 11 Tf 40 647 Td (\(hemoglobina 121 g/L\).) Tj ET
+BT /F1 11 Tf 40 624 Td (Pla: sulfat ferrós 200 mg en dies alterns durant 4 mesos. Derivació a ginecologia per les) Tj ET
+BT /F1 11 Tf 40 609 Td (menstruacions abundants. Control en 4 mesos.) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000001588 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1724
+%%EOF

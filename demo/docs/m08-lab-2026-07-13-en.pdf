@@ -1,0 +1,90 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 2241 >>
+stream
+0.75 0.1 0.1 rg
+BT /F2 10 Tf 40 812 Td (Synthetic demo document ñ not a real patient) Tj ET
+0 0 0 rg
+BT /F2 15 Tf 40 775 Td (Hospital General Laboratory \(fictitious\)) Tj ET
+BT /F1 11 Tf 40 757 Td (Laboratory report) Tj ET
+0.6 w 40 748 m 555 748 l S
+BT /F1 10 Tf 40 732 Td (Patient: Pau Serra   ∑   Date of birth: 14/03/1986   ∑   Sample date: 13/07/2026) Tj ET
+0.75 0.1 0.1 rg
+BT /F1 9 Tf 40 30 Td (Synthetic demo document ñ not a real patient. Invented values for the Synome demo.) Tj ET
+0 0 0 rg
+BT /F2 10 Tf 40 700 Td (Test) Tj ET
+BT /F2 10 Tf 300 700 Td (Result) Tj ET
+BT /F2 10 Tf 380 700 Td (Unit) Tj ET
+BT /F2 10 Tf 450 700 Td (Reference range) Tj ET
+0.4 w 40 695 m 555 695 l S
+BT /F1 10 Tf 40 680 Td (Haemoglobin) Tj ET
+BT /F2 10 Tf 300 680 Td (128  L) Tj ET
+BT /F1 10 Tf 380 680 Td (g/L) Tj ET
+BT /F1 10 Tf 450 680 Td (130 ñ 170) Tj ET
+BT /F1 10 Tf 40 663 Td (MCV) Tj ET
+BT /F1 10 Tf 300 663 Td (83) Tj ET
+BT /F1 10 Tf 380 663 Td (fL) Tj ET
+BT /F1 10 Tf 450 663 Td (80 ñ 100) Tj ET
+BT /F1 10 Tf 40 646 Td (RDW) Tj ET
+BT /F2 10 Tf 300 646 Td (16  H) Tj ET
+BT /F1 10 Tf 380 646 Td (%) Tj ET
+BT /F1 10 Tf 450 646 Td (11.5 ñ 14.5) Tj ET
+BT /F1 10 Tf 40 629 Td (Ferritin) Tj ET
+BT /F2 10 Tf 300 629 Td (21  L) Tj ET
+BT /F1 10 Tf 380 629 Td (µg/L) Tj ET
+BT /F1 10 Tf 450 629 Td (30 ñ 400) Tj ET
+BT /F1 10 Tf 40 612 Td (Serum iron) Tj ET
+BT /F1 10 Tf 300 612 Td (10) Tj ET
+BT /F1 10 Tf 380 612 Td (µmol/L) Tj ET
+BT /F1 10 Tf 450 612 Td (10 ñ 30) Tj ET
+BT /F1 10 Tf 40 595 Td (Transferrin saturation) Tj ET
+BT /F2 10 Tf 300 595 Td (15  L) Tj ET
+BT /F1 10 Tf 380 595 Td (%) Tj ET
+BT /F1 10 Tf 450 595 Td (20 ñ 50) Tj ET
+BT /F1 10 Tf 40 578 Td (Vitamin B12) Tj ET
+BT /F1 10 Tf 300 578 Td (486) Tj ET
+BT /F1 10 Tf 380 578 Td (pmol/L) Tj ET
+BT /F1 10 Tf 450 578 Td (150 ñ 650) Tj ET
+BT /F1 10 Tf 40 561 Td (Vitamin D \(25-OH\)) Tj ET
+BT /F2 10 Tf 300 561 Td (48  L) Tj ET
+BT /F1 10 Tf 380 561 Td (nmol/L) Tj ET
+BT /F1 10 Tf 450 561 Td (50 ñ 125) Tj ET
+BT /F1 10 Tf 40 544 Td (Tissue transglutaminase IgA) Tj ET
+BT /F2 10 Tf 300 544 Td (36  H) Tj ET
+BT /F1 10 Tf 380 544 Td (U/mL) Tj ET
+BT /F1 10 Tf 450 544 Td (< 7) Tj ET
+0.4 w 40 535 m 555 535 l S
+BT /F1 8.5 Tf 40 519 Td (H = above, L = below the reference range of this laboratory.) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000002613 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2749
+%%EOF

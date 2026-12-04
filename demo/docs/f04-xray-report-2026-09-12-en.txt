@@ -1,0 +1,9 @@
+Synthetic demo document – not a real patient
+
+RADIOLOGY REPORT – X-ray of the right wrist, 2 views (PA and lateral). 12/09/2026.
+
+Clinical information: fall on the outstretched hand.
+
+Findings: transverse fracture of the distal radial metaphysis, about 2 cm proximal to the radiocarpal joint, with mild dorsal angulation (about 10 degrees) and no intra-articular extension. Ulnar styloid intact. Carpal alignment preserved. Soft-tissue swelling over the dorsum of the wrist.
+
+Conclusion: extra-articular distal radius fracture, minimally displaced.

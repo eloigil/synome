@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { withToken, keepToken } from './token.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { openStore, buildStore, search, resolveId, getNode } from '../store.js';
 import { saveRecords, previewRecords, changeProfile, listRecords, recomputeStatuses } from '../records.js';
@@ -237,7 +238,8 @@ function listen(server) { return new Promise((r) => server.listen(0, '127.0.0.1'
 function call(port, method, p, body) {
   return new Promise((resolve, reject) => {
     const data = body === undefined ? null : JSON.stringify(body);
-    const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: data ? { 'Content-Type': 'application/json' } : {} }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: withToken(port, data ? { 'Content-Type': 'application/json' } : {}) }, (res) => {
+      keepToken(port, res);
       let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ status: res.statusCode, body: b ? JSON.parse(b) : null }));
     });
     req.on('error', reject); if (data) req.write(data); req.end();

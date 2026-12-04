@@ -1,0 +1,100 @@
+%PDF-1.4
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 2787 >>
+stream
+0.75 0.1 0.1 rg
+BT /F2 10 Tf 40 812 Td (Synthetic demo document – not a real patient) Tj ET
+BT /F2 10 Tf 40 798 Td (Documento de demostración sintético – no es un paciente real) Tj ET
+0 0 0 rg
+BT /F2 15 Tf 40 775 Td (Laboratorio de Análisis Clínicos Delta \(ficticio\)) Tj ET
+BT /F1 11 Tf 40 757 Td (Informe de laboratorio) Tj ET
+0.6 w 40 748 m 555 748 l S
+BT /F1 10 Tf 40 732 Td (Paciente: Pau Serra   ·   Fecha de nacimiento: 14/03/1986   ·   Fecha de extracción: 16/11/2026) Tj ET
+0.75 0.1 0.1 rg
+BT /F1 9 Tf 40 30 Td (Synthetic demo document – not a real patient. Invented values for the Synome demo.) Tj ET
+BT /F1 9 Tf 40 18 Td (Documento de demostración sintético – no es un paciente real.) Tj ET
+0 0 0 rg
+BT /F2 10 Tf 40 700 Td (Prueba) Tj ET
+BT /F2 10 Tf 300 700 Td (Resultado) Tj ET
+BT /F2 10 Tf 380 700 Td (Unidades) Tj ET
+BT /F2 10 Tf 450 700 Td (Intervalo de referencia) Tj ET
+0.4 w 40 695 m 555 695 l S
+BT /F1 10 Tf 40 680 Td (Hemoglobina) Tj ET
+BT /F1 10 Tf 300 680 Td (137) Tj ET
+BT /F1 10 Tf 380 680 Td (g/L) Tj ET
+BT /F1 10 Tf 450 680 Td (130 – 175) Tj ET
+BT /F1 10 Tf 40 663 Td (VCM) Tj ET
+BT /F1 10 Tf 300 663 Td (86) Tj ET
+BT /F1 10 Tf 380 663 Td (fL) Tj ET
+BT /F1 10 Tf 450 663 Td (80 – 98) Tj ET
+BT /F1 10 Tf 40 646 Td (Ferritina) Tj ET
+BT /F1 10 Tf 300 646 Td (34) Tj ET
+BT /F1 10 Tf 380 646 Td (ng/mL) Tj ET
+BT /F1 10 Tf 450 646 Td (30 – 400) Tj ET
+BT /F1 10 Tf 40 629 Td (Hierro) Tj ET
+BT /F1 10 Tf 300 629 Td (79) Tj ET
+BT /F1 10 Tf 380 629 Td (µg/dL) Tj ET
+BT /F1 10 Tf 450 629 Td (65 – 175) Tj ET
+BT /F1 10 Tf 40 612 Td (Índice de saturación de transferrina) Tj ET
+BT /F1 10 Tf 300 612 Td (22) Tj ET
+BT /F1 10 Tf 380 612 Td (%) Tj ET
+BT /F1 10 Tf 450 612 Td (20 – 50) Tj ET
+BT /F1 10 Tf 40 595 Td (Vitamina B12) Tj ET
+BT /F1 10 Tf 300 595 Td (584) Tj ET
+BT /F1 10 Tf 380 595 Td (pg/mL) Tj ET
+BT /F1 10 Tf 450 595 Td (197 – 771) Tj ET
+BT /F1 10 Tf 40 578 Td (25-hidroxivitamina D) Tj ET
+BT /F2 10 Tf 300 578 Td (25  L) Tj ET
+BT /F1 10 Tf 380 578 Td (ng/mL) Tj ET
+BT /F1 10 Tf 450 578 Td (30 – 100) Tj ET
+BT /F1 10 Tf 40 561 Td (Anticuerpos antitransglutaminasa IgA) Tj ET
+BT /F2 10 Tf 300 561 Td (12  H) Tj ET
+BT /F1 10 Tf 380 561 Td (U/mL) Tj ET
+BT /F1 10 Tf 450 561 Td (< 10) Tj ET
+BT /F1 10 Tf 40 544 Td (TSH) Tj ET
+BT /F1 10 Tf 300 544 Td (1,8) Tj ET
+BT /F1 10 Tf 380 544 Td (mU/L) Tj ET
+BT /F1 10 Tf 450 544 Td () Tj ET
+BT /F1 10 Tf 40 527 Td (Creatinina) Tj ET
+BT /F1 10 Tf 300 527 Td (81) Tj ET
+BT /F1 10 Tf 380 527 Td (µmol/L) Tj ET
+BT /F1 10 Tf 450 527 Td () Tj ET
+BT /F1 10 Tf 40 510 Td (Glucosa) Tj ET
+BT /F1 10 Tf 300 510 Td (4,9) Tj ET
+BT /F1 10 Tf 380 510 Td (mmol/L) Tj ET
+BT /F1 10 Tf 450 510 Td () Tj ET
+0.4 w 40 501 m 555 501 l S
+BT /F1 8.5 Tf 40 485 Td (H = por encima, L = por debajo del intervalo de referencia de este laboratorio.) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000003159 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3295
+%%EOF

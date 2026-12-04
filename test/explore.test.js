@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { withToken, keepToken } from './token.js';
 import { openStore, buildStore, consoleQuery } from '../store.js';
 import { saveRecords } from '../records.js';
 import { SEED } from '../knowledge.js';
@@ -152,11 +153,12 @@ test('trace back from fatigue: ranked by abnormal results on the path only; medi
   const ome = t5.rows.find((r) => r.words === 'taking omeprazole');
   assert.deepEqual(ome.context, ['you recorded: taking omeprazole since 2025-06-01']);
   assert.equal(ome.support, 2, 'the taking itself is not counted: its two results are iron (ferritin) or B12, and haemoglobin');
-  // Exactly the stated order: group, then results, then recorded context, then steps, then results against.
+  // Exactly the stated order: group, then results, then recorded context, then "also fits" (direct effects of the cause
+  // outside the path), then steps, then results against.
   const G = ['supported', 'recorded', 'in-range', 'against', 'no-data'];
   for (let k = 1; k < t.rows.length; k++) {
     const a = t.rows[k - 1], b = t.rows[k];
-    const key = (r) => [G.indexOf(r.group), -r.support, r.own.length ? 0 : 1, r.hops, r.counter];
+    const key = (r) => [G.indexOf(r.group), -r.support, r.own.length ? 0 : 1, -r.alsoFits.length, r.hops, r.counter, r.inRange];
     const [ka, kb] = [key(a), key(b)];
     const cmp = ka.findIndex((x, i) => x !== kb[i]);
     assert.ok(cmp === -1 || ka[cmp] < kb[cmp], `${a.words} before ${b.words}`);
@@ -293,6 +295,12 @@ test('recorded context groups and orders only when the cause itself is recorded'
   assert.deepEqual(osteo.own, []);
   assert.ok(!t.rows.some((r) => r.best.nodes.at(-1).records.length), 'the bone pain being explained is never evidence');
   assert.match(ORDER, /ties go to causes you recorded yourself/);
+  // The rule line names every tie-break of the comparator, in its order (explore.js: support, recorded, also fits,
+  // steps, against, in range, name).
+  const words = ['abnormal results on the path', 'recorded yourself', 'also fits', 'fewer steps', 'fewer results pointing the other way', 'fewer results in range', 'by name'];
+  const at = words.map((w) => ORDER.indexOf(w));
+  assert.ok(at.every((i) => i >= 0), `missing: ${words.filter((w, i) => at[i] < 0).join(', ')}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'in the comparator\'s order');
 });
 
 test('the 3D path event and the body listen on the same key', async () => {
@@ -307,7 +315,8 @@ test('the 3D path event and the body listen on the same key', async () => {
 
 function request(port, urlPath, headers = {}) {
   return new Promise((resolve, reject) => {
-    http.get({ host: '127.0.0.1', port, path: urlPath, headers }, (res) => {
+    http.get({ host: '127.0.0.1', port, path: urlPath, headers: withToken(port, headers) }, (res) => {
+      keepToken(port, res);
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => { const text = Buffer.concat(chunks).toString('utf8'); let json; try { json = JSON.parse(text); } catch {} resolve({ status: res.statusCode, json, text }); });

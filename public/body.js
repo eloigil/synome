@@ -193,6 +193,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     toggle.type = 'checkbox';
     toggle.checked = true;
     toggles.set(system, toggle);
+    toggle.dataset.system = system; // the demo intro shows / hides systems by name
     toggle.addEventListener('change', () => {
       for (const m of meshes.values()) if (m.userData.part.system === system) m.visible = toggle.checked;
       render();

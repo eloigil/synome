@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { withToken, keepToken } from './token.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { openStore, buildStore, consoleQuery, resolveId } from '../store.js';
 import { saveRecords, changeProfile } from '../records.js';
@@ -400,7 +401,8 @@ test('text formatter: plain data only, lists and bold, chips only for ids the se
 
 function request(port, method, urlPath, { body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: withToken(port, headers) }, (res) => {
+      keepToken(port, res);
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => { const t = Buffer.concat(chunks).toString('utf8'); let json; try { json = JSON.parse(t); } catch {} resolve({ status: res.statusCode, json, text: t, headers: res.headers }); });
@@ -469,7 +471,7 @@ test('HTTP chat: acknowledgement first, NDJSON stream, input checks, hypotheses 
   assert.equal((await request(port, 'DELETE', '/api/hypotheses/rec%3Ax')).status, 400);
   // A closed connection aborts the upstream request.
   await new Promise((resolve) => {
-    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/chat', headers: { 'Content-Type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/chat', headers: withToken(port, { 'Content-Type': 'application/json' }) }, (res) => {
       res.once('data', () => { req.destroy(); setTimeout(resolve, 50); });
     });
     req.on('error', () => {});

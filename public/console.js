@@ -2,7 +2,66 @@
 import { select } from './selection.js';
 import { el, getJson } from './util.js';
 
+// Personal context on the body graph, written for the demo patients (they run on any store; test/demo.test.js).
+export const DEMO_EXAMPLES = [
+  ['Low results while on a medicine', `// Every low result taken while a medicine was being taken whose signed causal path (up to 4 steps) lowers what the
+// result measures: a quantified path pattern over the body graph, joined to dated personal records.
+// Possible links to discuss with a doctor, not a diagnosis.
+MATCH (t:Taking)-[:OF]->(med:Medication)
+MATCH (r:Result)-[:OF]->(m:Marker)-[:MEASURES]->(x)
+WHERE r.status = 'low' AND r.date >= t.start AND (t.end IS NULL OR r.date <= t.end)
+MATCH p = (med)-[:RAISES|LOWERS]->{1,4}(x)
+WHERE all(n IN nodes(p) WHERE single(y IN nodes(p) WHERE y = n))
+  AND reduce(s = 1, l IN relationships(p) | s * CASE type(l) WHEN 'RAISES' THEN 1 ELSE -1 END) = -1
+WITH med, m, r, p ORDER BY length(p)
+WITH med, m, r, collect([n IN nodes(p) | n.name])[0] AS shortestPath
+RETURN med.name AS medicine, m.name AS marker, toString(r.date) AS date, r.value AS value, r.unit AS unit, shortestPath
+ORDER BY medicine, marker, date`],
+  ['Ferritin over time, with medicines', `// One marker's results over time, with the medicines being taken on each result's date (change the marker id,
+// e.g. 'marker:vitamin-b12' or 'marker:ck')
+MATCH (r:Result)-[:OF]->(:Marker {id: 'marker:ferritin'})
+OPTIONAL MATCH (t:Taking)-[:OF]->(med:Medication)
+  WHERE t.start <= r.date AND (t.end IS NULL OR t.end >= r.date)
+RETURN toString(r.date) AS date, r.value AS value, r.unit AS unit, r.status AS status,
+       collect(med.name + coalesce(' ' + t.dose, '')) AS takingThen
+ORDER BY date`],
+  ['Documents → findings → body parts', `// Each document, the findings read from it, the body part each finding is about and what that part belongs to;
+// for an X-ray report, the image it describes
+MATCH (f:Finding)-[:FROM]->(d:Document)
+OPTIONAL MATCH (f)-[:OF]->(s:Structure)
+OPTIONAL MATCH (d)-[:DESCRIBES]->(img:Document)
+RETURN toString(d.date) AS date, d.name AS document, img.name AS image, f.text AS finding, s.name AS bodyPart,
+       [(s)-[:WITHIN]->(up:Structure) | up.name] AS partOf
+ORDER BY date`],
+  ['Abnormal results → recorded symptoms', `// For each symptom or condition you recorded, the abnormal results taken while it lasted whose direction a signed
+// causal path (up to 4 steps) carries to it: high × raising path or low × lowering path. Not a diagnosis.
+MATCH (e:Episode)-[:OF]->(s)
+MATCH (r:Result)-[:OF]->(m:Marker)-[:MEASURES]->(x)
+WHERE r.status IN ['low', 'high'] AND r.date >= e.start AND (e.end IS NULL OR r.date <= e.end)
+MATCH p = (x)-[:RAISES|LOWERS]->{1,4}(s)
+WHERE all(n IN nodes(p) WHERE single(y IN nodes(p) WHERE y = n))
+WITH s, m, r, p, CASE r.status WHEN 'high' THEN 1 ELSE -1 END
+  * reduce(d = 1, l IN relationships(p) | d * CASE type(l) WHEN 'RAISES' THEN 1 ELSE -1 END) AS effect
+WHERE effect = 1
+WITH s, m, min(length(p)) AS hops, collect(DISTINCT toString(r.date)) AS abnormalOn
+RETURN s.name AS recorded, m.name AS marker, hops, abnormalOn
+ORDER BY recorded, hops, marker`],
+  ['What each document produced', `// Every document with the records saved from it (results, medicines, episodes, findings)
+MATCH (d:Document)
+OPTIONAL MATCH (r:Record)-[:FROM]->(d)
+RETURN toString(d.date) AS date, d.kind AS kind, d.originalName AS file, count(r) AS records, collect(r.name)[0..4] AS firstRecords
+ORDER BY date`],
+  ['AI-made items, labelled', `// Everything an AI made in this store, as labelled in the app: knowledge added on demand (reason, model, web sources),
+// AI observations of images (not a diagnosis) and hypotheses saved by the chat. (The seed biology is AI-drafted too:
+// source 'seed'.)
+MATCH (n) WHERE n.source = 'ai' OR n:Hypothesis
+RETURN labels(n)[0] AS kind, n.name AS name, coalesce(n.reason, n.text) AS what, n.model AS model,
+       toString(coalesce(n.addedAt, n.createdAt)) AS added, n.sources AS sources
+ORDER BY kind, name`],
+];
+
 export const EXAMPLES = [
+  ...DEMO_EXAMPLES,
   ['Path up to the root', `// Every chain of "belongs to" links from the stomach up to a root (quantified path pattern)
 MATCH p = (:Structure {name: 'stomach'})-[:WITHIN]->{1,20}(root:Structure)
 WHERE NOT (root)-[:WITHIN]->()

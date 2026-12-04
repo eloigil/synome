@@ -1,0 +1,84 @@
+%PDF-1.4
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 2145 >>
+stream
+0.75 0.1 0.1 rg
+BT /F2 10 Tf 40 812 Td (Synthetic demo document – not a real patient) Tj ET
+BT /F2 10 Tf 40 798 Td (Document de demostració sintètic – no és un pacient real) Tj ET
+0 0 0 rg
+BT /F2 15 Tf 40 775 Td (Laboratori Clínic Sant Martí \(fictici\)) Tj ET
+BT /F1 11 Tf 40 757 Td (Informe de laboratori) Tj ET
+0.6 w 40 748 m 555 748 l S
+BT /F1 10 Tf 40 732 Td (Pacient: Nora Castell   ·   Data de naixement: 22/07/1993   ·   Data de l'extracció: 26/10/2026) Tj ET
+0.75 0.1 0.1 rg
+BT /F1 9 Tf 40 30 Td (Synthetic demo document – not a real patient. Invented values for the Synome demo.) Tj ET
+BT /F1 9 Tf 40 18 Td (Document de demostració sintètic – no és un pacient real.) Tj ET
+0 0 0 rg
+BT /F2 10 Tf 40 700 Td (Prova) Tj ET
+BT /F2 10 Tf 300 700 Td (Resultat) Tj ET
+BT /F2 10 Tf 380 700 Td (Unitats) Tj ET
+BT /F2 10 Tf 450 700 Td (Interval de referència) Tj ET
+0.4 w 40 695 m 555 695 l S
+BT /F1 10 Tf 40 680 Td (Creatina cinasa \(CK\)) Tj ET
+BT /F1 10 Tf 300 680 Td (98) Tj ET
+BT /F1 10 Tf 380 680 Td (U/L) Tj ET
+BT /F1 10 Tf 450 680 Td (26 – 192) Tj ET
+BT /F1 10 Tf 40 663 Td (Proteïna C reactiva \(PCR\)) Tj ET
+BT /F1 10 Tf 300 663 Td (2) Tj ET
+BT /F1 10 Tf 380 663 Td (mg/L) Tj ET
+BT /F1 10 Tf 450 663 Td (< 5) Tj ET
+BT /F1 10 Tf 40 646 Td (Fosfatasa alcalina) Tj ET
+BT /F1 10 Tf 300 646 Td (112) Tj ET
+BT /F1 10 Tf 380 646 Td (U/L) Tj ET
+BT /F1 10 Tf 450 646 Td () Tj ET
+BT /F1 10 Tf 40 629 Td (P1NP) Tj ET
+BT /F2 10 Tf 300 629 Td (112  H) Tj ET
+BT /F1 10 Tf 380 629 Td (µg/L) Tj ET
+BT /F1 10 Tf 450 629 Td (15 – 59) Tj ET
+BT /F1 10 Tf 40 612 Td (Ferritina) Tj ET
+BT /F1 10 Tf 300 612 Td (26) Tj ET
+BT /F1 10 Tf 380 612 Td (µg/L) Tj ET
+BT /F1 10 Tf 450 612 Td (15 – 150) Tj ET
+BT /F1 10 Tf 40 595 Td (Hemoglobina) Tj ET
+BT /F1 10 Tf 300 595 Td (127) Tj ET
+BT /F1 10 Tf 380 595 Td (g/L) Tj ET
+BT /F1 10 Tf 450 595 Td (120 – 155) Tj ET
+BT /F1 10 Tf 40 578 Td (Vitamina D \(25-OH\)) Tj ET
+BT /F1 10 Tf 300 578 Td (52) Tj ET
+BT /F1 10 Tf 380 578 Td (nmol/L) Tj ET
+BT /F1 10 Tf 450 578 Td (50 – 125) Tj ET
+0.4 w 40 569 m 555 569 l S
+BT /F1 8.5 Tf 40 553 Td (H = per sobre, L = per sota de l'interval de referència d'aquest laboratori.) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000002517 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2653
+%%EOF

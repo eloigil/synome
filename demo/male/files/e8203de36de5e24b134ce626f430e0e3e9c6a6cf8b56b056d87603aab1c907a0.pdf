@@ -1,0 +1,52 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 1021 >>
+stream
+0.75 0.1 0.1 rg
+BT /F2 10 Tf 40 812 Td (Synthetic demo document ñ not a real patient) Tj ET
+0 0 0 rg
+BT /F2 15 Tf 40 775 Td (Primary care visit note) Tj ET
+0.6 w 40 748 m 555 748 l S
+BT /F1 10 Tf 40 732 Td (Patient: Pau Serra   ∑   Date of birth: 14/03/1986   ∑   Date: 06/02/2023) Tj ET
+0.75 0.1 0.1 rg
+BT /F1 9 Tf 40 30 Td (Synthetic demo document ñ not a real patient. Invented values for the Synome demo.) Tj ET
+0 0 0 rg
+BT /F1 11 Tf 40 700 Td (Reason for visit: burning behind the breastbone after meals and at night for about three) Tj ET
+BT /F1 11 Tf 40 685 Td (months \(since November 2022\).) Tj ET
+BT /F1 11 Tf 40 662 Td (No weight loss, no difficulty swallowing, no vomiting, no black stools.) Tj ET
+BT /F1 11 Tf 40 639 Td (Assessment: symptoms typical of acid reflux.) Tj ET
+BT /F1 11 Tf 40 616 Td (Plan: omeprazole 20 mg once daily before breakfast. Lifestyle advice \(smaller evening meals,) Tj ET
+BT /F1 11 Tf 40 601 Td (raise the head of the bed\). Review in 8 weeks; routine blood tests in March.) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000001393 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1529
+%%EOF

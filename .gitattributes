@@ -1,0 +1,5 @@
+# Relate stores and the demo's images are binary: never diffed or line-ending converted.
+*.rl binary
+*.jpg binary
+*.png binary
+*.pdf binary

@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { withToken, keepToken } from './token.js';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { openStore, buildStore, getPart, validateProfile, hierarchy, readAtlas, getNode, coveredMeshes, search, searchQuery, schema, consoleQuery, capRows, columnOrder, plain, CONSOLE_ROWS } from '../store.js';
-import { EXAMPLES } from '../public/console.js';
+import { EXAMPLES, DEMO_EXAMPLES } from '../public/console.js';
 import { createServer, safePath } from '../server.js';
 import { saveRecords } from '../records.js';
 // No key and no network in tests, whatever the environment holds (the chat is tested with a fake client).
@@ -76,7 +77,8 @@ test('safePath rejects traversal', () => {
 // Raw request so the client does not normalise the path.
 function request(port, method, urlPath, { body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: withToken(port, headers) }, (res) => {
+      keepToken(port, res);
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -97,7 +99,8 @@ test('HTTP API and static files', async (t) => {
   const { port } = server.address();
   const json = { 'Content-Type': 'application/json' };
 
-  assert.deepEqual((await request(port, 'GET', '/api/profile')).json, { profile: null });
+  const first = (await request(port, 'GET', '/api/profile')).json;
+  assert.deepEqual([first.profile, first.demo, first.demos.map((d) => d.id)], [null, null, ['male', 'female']]); // first run: the demo choices
   assert.equal((await request(port, 'GET', '/api/part/FJ1252')).status, 409);
   assert.equal((await request(port, 'POST', '/api/profile', { body: '{"sex":"male","birthDate":"1980-05-01"}' })).status, 415);
   for (const type of ['application/jsonx', 'application/json-patch+json', 'text/plain; application/json', 'application/json; foo']) {
@@ -512,7 +515,8 @@ for (const sex of ['male', 'female']) {
     const saved = saveRecords(s.conn, { rows: [{ kind: 'result', name: 'Haemoglobin', value: 95, unit: 'g/L', date: '2026-03-01' },
       { kind: 'episode', name: 'fatigue', start: '2026-02-01' }] });
     assert.equal(saved.saved?.length, 2, JSON.stringify(saved.rows?.map((r) => r.errors)));
-    for (const [name, cypher] of EXAMPLES) {
+    // The demo examples need documents and medicines: test/demo.test.js runs them on the demo stores.
+    for (const [name, cypher] of EXAMPLES.filter(([n]) => !DEMO_EXAMPLES.some(([d]) => d === n))) {
       const r = await consoleQuery(s.console, cypher);
       assert.ok(r.rowCount > 0, `${name} returned no rows`);
     }

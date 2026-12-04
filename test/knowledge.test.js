@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { withToken, keepToken } from './token.js';
 import { spawn } from 'node:child_process';
 import { openStore, buildStore, readAtlas, search, coveredMeshes, getNode } from '../store.js';
 import { compileSeed, SEED, SEED_VERSION, pickRange, ageOn, rangeText, markerRanges, refreshKnowledge, ensureKnowledge, loadKnowledge } from '../knowledge.js';
@@ -266,7 +267,8 @@ function runChild(script) {
 }
 function request(port, urlPath, { method = 'GET', body } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: body ? { 'Content-Type': 'application/json' } : {} }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: withToken(port, body ? { 'Content-Type': 'application/json' } : {}) }, (res) => {
+      keepToken(port, res);
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));

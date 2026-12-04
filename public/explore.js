@@ -6,7 +6,7 @@ import { selection, select, showPath } from './selection.js';
 import { asOf } from './time.js';
 import { drawChain } from './graph.js';
 import { el, getJson, ask } from './util.js';
-import { STATUS_WORDS, AI_OBS_LABEL, stateWord, loopNote } from './shared.js';
+import { STATUS_WORDS, AI_OBS_LABEL, stateWord, loopNote, shown } from './shared.js';
 import { badge, removeItem, sourceLinks } from './grow.js';
 
 const OUTCOME = {
@@ -215,6 +215,8 @@ export function setupExplore(pane, { showTab, openConsole }) {
         const chips = el('div', null, 'chips');
         if (r.ai) chips.append(el('span', 'uses an AI-added link', 'ai-added'), ' ');
         if (r.support) chips.append(chip([`${r.support} of your results lie${r.support === 1 ? 's' : ''} on this path`, 'ok']), ' ');
+        // Shown beside the count, never added to it.
+        for (const a of r.alsoFits ?? []) { const c = chip([`also fits this cause: ${a.of} ${shown(a.value) ?? a.valueText ?? ''}${a.unit ? ' ' + a.unit : ''} ${statusWord(a.status)}`, 'neutral']); c.title = a.text; chips.append(c, ' '); }
         if (r.counter) chips.append(chip([`${r.counter} of your results point${r.counter === 1 ? 's' : ''} the other way`, 'bad']), ' ');
         if (r.inRange) chips.append(chip([`${r.inRange} in range`, 'neutral']), ' ');
         for (const c of r.context) chips.append(chip([c, 'none']), ' ');

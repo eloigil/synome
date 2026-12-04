@@ -7,7 +7,7 @@
 //     id (when editing a saved record), include (false = start unticked), hints (lines shown under the row, e.g. from
 //     the AI reading; never saved) }
 // openConfirm({ rows, documentId, title, defaultDate, intro, sideText, sideDoc }) resolves to the saved record ids, or null.
-import { el, getJson, postJson, flash } from './util.js';
+import { el, getJson, postJson, flash, apiFetch } from './util.js';
 import { SEVERITIES, looksNumeric, statusText, valueWithUnit } from './shared.js';
 import { recordsChanged, today } from './time.js';
 import { growControls, runGrowth, showRun, badge } from './grow.js';
@@ -66,7 +66,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
         // A stored text file: fetched and shown as plain text (never as HTML).
         const pre = el('pre', 'Loading…', 'doc-text');
         side.append(pre);
-        fetch(src).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status))))).then((t) => { pre.textContent = t; }, () => { pre.textContent = 'Could not load the file.'; });
+        apiFetch(src).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status))))).then((t) => { pre.textContent = t; }, () => { pre.textContent = 'Could not load the file.'; });
       } else if (sideDoc.mime === 'application/pdf') { const f = el('object'); f.data = src; f.type = 'application/pdf'; f.append(el('p', 'This browser cannot show the PDF here: use "Open in a new tab".', 'muted small')); side.append(f); }
       else { const img = el('img'); img.src = src; img.alt = 'The document'; side.append(img); }
       const open = el('a', 'Open in a new tab', 'small');

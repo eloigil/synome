@@ -1,20 +1,28 @@
 // Page wiring: first-run profile form, then the 3D body, the graph pane, search and the query console.
-import { select } from './selection.js';
+import { select, explore } from './selection.js';
 import { showBody } from './body.js';
 import { showGraph } from './graph.js';
-import { setupConsole } from './console.js';
+import { setupConsole, EXAMPLES } from './console.js';
 import { setupRecords } from './records.js';
 import { setupExplore } from './explore.js';
 import { setupDashboards } from './dashboards.js';
 import { setupChat } from './chat.js';
 import { asOf, setAsOf, recordsChanged, today } from './time.js';
-import { el, getJson as api, postJson, flash } from './util.js';
+import { el, getJson as api, postJson, flash, ask } from './util.js';
 
 const $ = (id) => document.getElementById(id);
 
-function askProfile() {
+// First run: explore a demo patient (the server copies that demo store and opens the copy), or build your own.
+function askProfile(demos) {
   const dialog = $('first-run');
   const form = $('profile-form');
+  $('demo-choices').replaceChildren(...demos.map((d) => {
+    const b = el('button', `Explore demo patient: ${d.name} (${d.label})`);
+    b.type = 'button';
+    b.append(el('span', `${d.blurb} Synthetic data.`));
+    b.addEventListener('click', () => openDemo(d.id, b));
+    return b;
+  }));
   const d = new Date();
   form.birthDate.max = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).toLocaleDateString('en-CA');
   dialog.addEventListener('cancel', (e) => e.preventDefault()); // the app needs a profile
@@ -41,6 +49,81 @@ function askProfile() {
       }
     });
   });
+}
+
+// Switch the server to a demo patient (or back to the own store), then start the page again on it.
+async function openDemo(patient, button) {
+  if (button) { button.disabled = true; button.firstChild.textContent = 'Opening…'; }
+  try {
+    await postJson('/api/demo', { patient });
+    location.hash = '';
+    location.reload();
+  } catch (err) {
+    if (button) button.disabled = false;
+    const box = $('form-error');
+    if (box && $('first-run').open) box.textContent = err.message; else flash(err.message);
+    throw err;
+  }
+}
+
+// A demo patient: the banner that always says so, the intro with clickable steps, Switch… and Restore demo.
+function setupDemo(demo, demos, { showView, showTab, openConsole, chat }) {
+  const banner = $('demo-banner'), intro = $('demo-intro'), switcher = $('demo-switch');
+  const button = (text, action, cls = 'secondary') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
+  const nodeId = async (id) => (await api(`/api/node?id=${encodeURIComponent(id)}`)).node.id; // a stable id -> element id
+  // Every step sets its own as-of date and visible body systems (all shown unless it hides some), so steps work in any order.
+  async function run(a) {
+    if (a.asOf) setAsOf(a.asOf);
+    for (const box of document.querySelectorAll('#systems input[data-system]')) {
+      const want = !(a.hide ?? []).includes(box.dataset.system);
+      if (box.checked !== want) { box.checked = want; box.dispatchEvent(new Event('change')); }
+    }
+    if (a.type !== 'dashboards') showView('body');
+    if (a.type === 'traceback' || a.type === 'whatif') {
+      const id = await nodeId(a.id);
+      select(id, 'intro');
+      explore({ mode: a.type, id, dir: a.dir, ...(a.hops && { hops: a.hops }) });
+    } else if (a.type === 'select') { select(await nodeId(a.id), 'intro'); showTab('graph'); }
+    else if (a.type === 'dashboards') showView('dashboards');
+    else if (a.type === 'console') openConsole(EXAMPLES.find(([name]) => name === a.example)?.[1]);
+    else if (a.type === 'chat') chat.prefill(a.text);
+  }
+  const key = `synome-intro-closed-${demo.id}`;
+  const close = () => { intro.close(); try { localStorage.setItem(key, '1'); } catch {} };
+  const ol = el('ol');
+  for (const step of demo.intro) {
+    const li = el('li');
+    // A step closes the intro so its result is in view; "Intro" in the banner brings it back.
+    li.append(button(step.text, () => { intro.close(); run(step.action).catch((err) => flash(err.message)); }, 'chip'));
+    if (step.action.file) { const a = el('a', 'Open the file'); a.href = step.action.file; a.target = '_blank'; a.rel = 'noopener'; li.append(' ', a); }
+    ol.append(li);
+  }
+  intro.replaceChildren(button('Close', close, 'secondary close'), el('h2', `${demo.name}: a demo patient (${demo.label})`),
+    el('p', demo.blurb), el('p', 'Every person, value and document here is invented (synthetic). Try:', 'muted small'), ol,
+    el('p', 'Reopen this with "Intro" in the yellow bar. Changes you make stay in a copy; "Restore demo" starts this patient again.', 'muted small'));
+  intro.querySelector('h2').id = 'demo-intro-title';
+  intro.addEventListener('cancel', () => { try { localStorage.setItem(key, '1'); } catch {} });
+
+  // Switch…: the other demo patient, or the person's own profile; the commands that do the same from a terminal.
+  const where = switcher.querySelector('.demo-where'), choices = switcher.querySelector('.buttons'), error = switcher.querySelector('.err');
+  where.textContent = `Now: ${demo.name}, a synthetic demo patient. Switching keeps this demo copy as it is; your own data is never touched by a demo.`;
+  choices.replaceChildren(...demos.filter((d) => d.id !== demo.id).map((d) => button(`Explore demo patient: ${d.name} (${d.label})`, () => openDemo(d.id).catch((err) => { error.textContent = err.message; }), '')),
+    button('Start with my own profile (or open it, if it exists)', () => openDemo('own').catch((err) => { error.textContent = err.message; })));
+  switcher.querySelector('.cancel').addEventListener('click', () => switcher.close());
+
+  banner.replaceChildren(el('b', 'Demo patient · synthetic data'), el('span', `${demo.name} (${demo.label}), born ${demo.birthDate}. Not a real person.`),
+    button('Intro', () => (intro.open ? intro.close() : intro.show())),
+    button('Switch…', () => { error.textContent = ''; switcher.showModal(); }),
+    button('Restore demo', async () => {
+      if (!(await ask('Restore the demo patient?', [`${demo.name} starts again from the original demo data: what you added or changed in this demo copy is discarded.`, 'Your own data is not affected.'], 'Restore demo'))) return;
+      try { await postJson('/api/demo/restore', { confirm: true }); location.hash = ''; location.reload(); } catch (err) { flash(err.message); }
+    }));
+  banner.hidden = false;
+  let closed = false;
+  try { closed = localStorage.getItem(key) === '1'; } catch {}
+  if (!closed) intro.show();
+  // The starting point: the patient's main symptom, selected.
+  nodeId(demo.start).then((id) => select(id, 'intro')).catch(() => {});
 }
 
 // Search: top matches from the fulltext index as you type; Enter or a click selects one.
@@ -200,8 +283,8 @@ function setupProfileChange(me) {
 }
 
 try {
-  const { profile } = await api('/api/profile');
-  const me = profile ?? await askProfile();
+  const { profile, demo, demos } = await api('/api/profile');
+  const me = profile ?? await askProfile(demos);
   $('who').textContent = `${me.sex}, born ${me.birthDate}`;
   $('note').hidden = me.sex !== 'female';
   showGraph($('graph'), $('legend'), $('details'));
@@ -218,9 +301,10 @@ try {
   setupProfileChange(me);
   const openConsole = setupConsole($('console'));
   setupExplore($('explore-pane'), { showTab, openConsole });
-  setupChat($('chat-pane'), { showTab, openConsole });
+  const chat = setupChat($('chat-pane'), { showTab, openConsole });
   $('edit-profile').hidden = false;
   const showView = setupViews();
+  if (demo) setupDemo(demo, demos, { showView, showTab, openConsole, chat });
   const first = recordsChanged(); // first state of the person (today)
   try { const m = sessionStorage.getItem('synome-flash'); if (m) { sessionStorage.removeItem('synome-flash'); flash(m); } } catch {}
   setupSearch($('search'), $('search-results'));

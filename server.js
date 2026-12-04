@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { openStore, validateProfile, getProfile, buildStore, getPart, ensureIndexes, getNode, coveredMeshes, search, schema, consoleQuery, resolveId, NODE_ID, REL_TYPE } from './store.js';
 import { dashboard, createChart, updateChart, deleteChart } from './dashboard.js';
 import { ensureKnowledge, markerRanges, KNOWLEDGE_LABELS } from './knowledge.js';
@@ -13,6 +14,7 @@ import { whatIf, traceBack, readParams } from './explore.js';
 import { createChat, anthropicClient, listHypotheses, deleteHypothesis, listObservations, deleteObservation, MODEL, MAX_MESSAGE } from './chat.js';
 import { createExtractor } from './extract.js';
 import { createGrower, listAdded, removeAdded, sweepOrphanRanges } from './grow.js';
+import { PATIENTS, demoId } from './demo/patients.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
@@ -87,16 +89,101 @@ function readJson(req, limit = 10_000) {
   });
 }
 
+// ---------- demo patients (demo/README.md) ----------
+// The committed demo stores (demo/<id>/synome.rl and files/) are only ever copied, never opened for writing: a demo runs
+// on a copy next to the person's own store, in <own store folder>/demo/<id>-<n>/ (gitignored data/). "Restore demo" makes
+// a fresh copy (n + 1). Older copies are removed only when a process starts (cleanDemoCopies), and only folders this
+// app made (they carry a marker file). ponytail: another Synome process still running on an older copy would lose it;
+// one process per data folder is the expected use.
+export const DEMO_SOURCE = path.join(here, 'demo');
+const demoRoot = (ownStore) => path.join(path.dirname(path.resolve(ownStore)), 'demo');
+export function demoCopies(ownStore, id) {
+  let names = [];
+  try { names = fs.readdirSync(demoRoot(ownStore)); } catch {}
+  return names.map((f) => new RegExp(`^${id}-(\\d+)$`).exec(f)).filter(Boolean).map((m) => ({ n: Number(m[1]), store: path.join(demoRoot(ownStore), m[0], 'synome.rl') }))
+    .filter((c) => fs.existsSync(c.store) && fs.existsSync(path.join(path.dirname(c.store), DEMO_MARK))).sort((a, b) => a.n - b.n);
+}
+const DEMO_MARK = '.synome-demo-copy'; // written into every copy folder: only such folders are ever deleted
+// At process start (nothing of them is open here yet): every demo copy but the newest of each patient is removed.
+export function cleanDemoCopies(ownStore) {
+  for (const id of Object.keys(PATIENTS)) for (const c of demoCopies(ownStore, id).slice(0, -1)) fs.rmSync(path.dirname(c.store), { recursive: true, force: true });
+}
+// A fresh copy of a committed demo store and its files; returns the copy's store path.
+export function copyDemo(ownStore, id, source = DEMO_SOURCE) {
+  const from = path.join(source, id);
+  if (!fs.existsSync(path.join(from, 'synome.rl'))) throw Object.assign(new Error(`The demo store demo/${id}/synome.rl is missing. Run npm run build:demo.`), { status: 500 });
+  const n = (demoCopies(ownStore, id).at(-1)?.n ?? 0) + 1;
+  const dir = path.join(demoRoot(ownStore), `${id}-${n}`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, DEMO_MARK), `A copy of the Synome demo patient "${id}" (synthetic data). Safe to delete when Synome is not running.\n`);
+  fs.cpSync(path.join(from, 'files'), path.join(dir, 'files'), { recursive: true });
+  fs.copyFileSync(path.join(from, 'synome.rl'), path.join(dir, 'synome.rl'));
+  return path.join(dir, 'synome.rl');
+}
+// The demo copy to open: the newest one (the person's own changes to it are kept), or a fresh one.
+export function demoStore(ownStore, id, source = DEMO_SOURCE) {
+  return demoCopies(ownStore, id).at(-1)?.store ?? copyDemo(ownStore, id, source);
+}
+// Relate cannot close a store, so every restore leaves the previous copy open in this process: a few per process.
+export const MAX_RESTORES = 5;
+// Every API answer names the store generation it came from; the page sends it back (X-Synome-Store). A request from a
+// page loaded for another store (before a switch or restore) is refused, so it can never write into, or read, the wrong
+// one. Only these work without it: what the very first request of a page needs.
+export const STORE_HEADER = 'X-Synome-Store';
+const NO_TOKEN = new Set(['GET /api/profile', 'GET /api/ai']);
+// What the page needs about a demo patient: who, the intro steps (document keys resolved to document ids).
+function demoInfo(id) {
+  const p = PATIENTS[id];
+  return { id, name: p.name, label: p.label, sex: p.sex, birthDate: p.birthDate, blurb: p.blurb, start: p.start, synthetic: true,
+    intro: p.intro.map(({ text, action: { record, doc, open, ...a } }) => ({ text, action: { ...a,
+      ...(record && { id: demoId('rec', id, record) }), ...(doc && { id: demoId('doc', id, doc) }), ...(open && { file: `/api/documents/${demoId('doc', id, open)}/file` }) } })) };
+}
+export const DEMOS = Object.values(PATIENTS).map((p) => ({ id: p.id, name: p.name, label: p.label, blurb: p.blurb }));
+
+// Every API route and its methods (anything else is 404, a wrong method 405). ":x" is one path segment. Tests walk this
+// table, so a new route is covered by the store-token check automatically.
+export const API_ROUTES = [
+  ['/api/profile', ['GET', 'POST']], ['/api/records', ['GET', 'POST']],
+  ...['/api/chat', '/api/chat/ack', '/api/chat/stop', '/api/chat/reset', '/api/extract/stop', '/api/grow', '/api/grow/stop', '/api/knowledge/remove',
+    '/api/documents/:x/extract', '/api/documents/:x/consent', '/api/demo', '/api/demo/restore',
+    '/api/query', '/api/records/preview', '/api/documents', '/api/profile/change', '/api/charts'].map((r) => [r, ['POST']]),
+  ...['/api/hypotheses/:x', '/api/observations/:x', '/api/records/:x', '/api/documents/:x'].map((r) => [r, ['DELETE']]),
+  ['/api/charts/:x', ['PATCH', 'DELETE']],
+  ...['/api/ai', '/api/hypotheses', '/api/observations', '/api/knowledge/added', '/api/node', '/api/meshes', '/api/search', '/api/schema', '/api/state',
+    '/api/whatif', '/api/traceback', '/api/dashboard', '/api/part/:x', '/api/documents/:x/file'].map((r) => [r, ['GET']]),
+];
+const ROUTE_RE = API_ROUTES.map(([r, m]) => [new RegExp(`^${r.replace(/:x/g, '[^/]+')}$`), m]);
+export const apiMethods = (p) => ROUTE_RE.find(([re]) => re.test(p))?.[1] ?? null;
+
 // options.chatClient: the Anthropic client for the chat (tests pass a fake; null = no key). Default: from ANTHROPIC_API_KEY.
-export function createServer(storePath, options = {}) {
-  let db = fs.existsSync(storePath) ? openStore(storePath) : null;
-  let conn = db?.connect() ?? null;
-  // Stores built before an index or the knowledge layer existed, or with an older seed, are brought up to date.
-  // A refreshed seed may have new ranges: results judged against the graph are re-judged in the same transaction.
-  if (conn) { ensureIndexes(conn); ensureKnowledge(conn, recomputeStatuses); sweepOrphanRanges(conn); }
+// options.demo: start on a copy of that demo patient's store ('male' | 'female') instead of the store at storePath, which
+// stays the person's own store (never touched by a demo). options.demoSource: where the committed demo stores are.
+export function createServer(ownStore, options = {}) {
+  const demoSource = options.demoSource ?? DEMO_SOURCE;
+  if (options.demo != null && !(typeof options.demo === 'string' && Object.hasOwn(PATIENTS, options.demo))) throw new Error(`Unknown demo patient "${options.demo}": use ${Object.keys(PATIENTS).join(' or ')}.`);
+  let storePath = null, demo = null, db = null, conn = null, generation = null, restores = 0, inflight = 0;
+  // Relate cannot close a store, and refuses a second open of the same file: each store opened by this process is kept.
+  const handles = new Map();
+  function use(file, demoId1) {
+    generation = randomUUID();
+    let h = handles.get(file);
+    if (!h) {
+      if (!fs.existsSync(file)) { storePath = file; demo = demoId1; db = conn = null; return; }
+      const d = openStore(file);
+      h = { db: d, conn: d.connect() };
+      // Stores built before an index or the knowledge layer existed, or with an older seed, are brought up to date.
+      // A refreshed seed may have new ranges: results judged against the graph are re-judged in the same transaction.
+      ensureIndexes(h.conn); ensureKnowledge(h.conn, recomputeStatuses); sweepOrphanRanges(h.conn);
+      handles.set(file, h);
+    }
+    storePath = file; demo = demoId1; db = h.db; conn = h.conn;
+    consoleConn = null; analysisConn = null; // new connections on this store
+  }
   let consoleConn = null, consoleBusy = false; // the console gets its own connection (own transaction and timeout)
   // What if and trace-back too (queryAsync with a timeout), one at a time on that connection.
   let analysisConn = null, analysisQueue = Promise.resolve(), analyses = 0;
+  cleanDemoCopies(ownStore);
+  use(options.demo ? demoStore(ownStore, options.demo, demoSource) : ownStore, options.demo ?? null);
   const analyse = (fn) => {
     analyses++;
     const p = analysisQueue.then(() => fn(analysisConn ??= db.connect()));
@@ -116,21 +203,24 @@ export function createServer(storePath, options = {}) {
   }
   const client = Object.hasOwn(options, 'chatClient') ? options.chatClient : anthropicClient();
   const grower = client ? createGrower({ client, deps: { conn: () => conn } }) : null;
-  const chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse, storePath, grow: (body, opts) => grower.grow(body, opts) } }) : null;
-  const extractor = client ? createExtractor({ client, deps: { conn: () => conn, storePath } }) : null;
+  const chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse, get storePath() { return storePath; }, grow: (body, opts) => grower.grow(body, opts) } }) : null;
+  const extractor = client ? createExtractor({ client, deps: { conn: () => conn, get storePath() { return storePath; } } }) : null;
+  const busy = () => consoleBusy || analyses || chat?.info().busy || extractor?.busy() || grower?.busy();
+
+  // Switch this process to a demo patient's copy, a fresh copy (restore), or back to the person's own store.
+  // Never while another request is under way (this one aside): every request uses the store it started with.
+  async function switchTo(target, { fresh = false } = {}) {
+    if (busy() || inflight > 1) throw Object.assign(new Error('Something is still running; try again in a moment.'), { status: 503 });
+    if (target === 'own') use(ownStore, null);
+    else use(fresh ? copyDemo(ownStore, target, demoSource) : demoStore(ownStore, target, demoSource), target);
+    await chat?.reset(); // nothing of the other store stays in the chat's memory
+  }
 
   // Requiring JSON forces a CORS preflight, so other websites cannot post here.
   const isJson = (req) => /^application\/json\s*(;\s*charset=[\w-]+\s*)?$/i.test(req.headers['content-type'] ?? '');
 
   // Known routes and their methods: anything else is 404, a wrong method 405.
-  const methods = (p) => (p === '/api/profile' || p === '/api/records' ? ['GET', 'POST']
-    : ['/api/chat', '/api/chat/ack', '/api/chat/stop', '/api/chat/reset', '/api/extract/stop', '/api/grow', '/api/grow/stop', '/api/knowledge/remove'].includes(p) || /^\/api\/documents\/[^/]+\/(extract|consent)$/.test(p) ? ['POST']
-    : /^\/api\/(hypotheses|observations)\/[^/]+$/.test(p) ? ['DELETE']
-    : ['/api/ai', '/api/hypotheses', '/api/observations', '/api/knowledge/added'].includes(p) ? ['GET']
-    : ['/api/query', '/api/records/preview', '/api/documents', '/api/profile/change', '/api/charts'].includes(p) ? ['POST']
-    : /^\/api\/(records|documents)\/[^/]+$/.test(p) ? ['DELETE']
-    : /^\/api\/charts\/[^/]+$/.test(p) ? ['PATCH', 'DELETE']
-    : ['/api/node', '/api/meshes', '/api/search', '/api/schema', '/api/state', '/api/whatif', '/api/traceback', '/api/dashboard'].includes(p) || /^\/api\/part\/[^/]+$/.test(p) || /^\/api\/documents\/[^/]+\/file$/.test(p) ? ['GET'] : null);
+  const methods = apiMethods;
   const SEARCHABLE = new Set(['Structure', ...KNOWLEDGE_LABELS]);
   const asOfParam = (query) => {
     const d = query.get('asOf');
@@ -147,13 +237,49 @@ export function createServer(storePath, options = {}) {
     const allowed = methods(pathname);
     if (!allowed) return send(res, 404, { error: 'Unknown API route.' });
     if (!allowed.includes(req.method)) return send(res, 405, { error: 'Method not allowed.' }, 'application/json', { Allow: allowed.join(', ') });
+    // A page loaded for another store generation: refused before anything is read. Writes need the token; reads only
+    // refuse a stale one (a plain link, such as a document file opened in a new tab, cannot send a header).
+    const token = req.headers[STORE_HEADER.toLowerCase()];
+    // First run (no profile in this store yet): choosing a demo or building a profile may come before any token.
+    const firstRun = !token && req.method === 'POST' && (pathname === '/api/profile' || pathname === '/api/demo') && !(conn && getProfile(conn));
+    // The exempt reads are exempt only for a page that has no token yet (a first load, a reload): a stale one is refused.
+    if (!(!token && NO_TOKEN.has(`${req.method} ${pathname}`)) && !firstRun && (token ? token !== generation : req.method !== 'GET')) {
+      // The body is never read: the connection closes after the answer, so nothing else is sent on it.
+      return send(res, 409, { error: 'This page is out of date (the store was switched). Reload.', code: 'stale-page' }, 'application/json', { Connection: 'close' });
+    }
     if (pathname === '/api/profile' && req.method === 'GET') {
-      return send(res, 200, { profile: conn ? getProfile(conn) : null });
+      return send(res, 200, { profile: conn ? getProfile(conn) : null, demo: demo ? demoInfo(demo) : null, demos: DEMOS });
+    }
+    // Explore a demo patient (from the first-run dialog or the demo banner), or go back to the own store. A process that
+    // holds the person's own data never switches to a demo: that is a separate start (npm run demo:male).
+    if (pathname === '/api/demo' || pathname === '/api/demo/restore') {
+      const body = await json(req);
+      if (pathname === '/api/demo/restore') {
+        if (!demo) return send(res, 409, { error: 'Restore is only for a demo patient: your own data is never restored or reset here.' });
+        if (body?.confirm !== true) return send(res, 400, { error: 'Confirm the restore.' });
+        if (restores >= MAX_RESTORES) return send(res, 409, { error: `The demo was restored ${MAX_RESTORES} times since Synome started: restart Synome to restore again.` });
+        await switchTo(demo, { fresh: true });
+        restores++;
+      } else {
+        const target = body?.patient;
+        if (typeof target !== 'string' || (target !== 'own' && !Object.hasOwn(PATIENTS, target))) return send(res, 400, { error: `patient must be ${Object.keys(PATIENTS).join(', ')} or own.` });
+        if (!demo && conn && getProfile(conn)) {
+          return send(res, 409, { error: `This Synome holds your own data, so it does not switch to a demo. To explore a demo patient, stop Synome and run npm run demo:${target === 'own' ? 'male' : target}.` });
+        }
+        try { await switchTo(target); }
+        catch (err) {
+          if (err.status) throw err;
+          return send(res, 409, { error: `Could not open ${target === 'own' ? 'your own store' : 'the demo store'} (${err.message}). If another Synome is running with it, use that one.` });
+        }
+      }
+      res.setHeader(STORE_HEADER, generation); // the new store's generation, for the page that reloads onto it
+      return send(res, 200, { profile: conn ? getProfile(conn) : null, demo: demo ? demoInfo(demo) : null });
     }
     if (pathname === '/api/profile' && req.method === 'POST') {
       if (!isJson(req)) return send(res, 415, { error: 'Send application/json.' });
       const profile = validateProfile(await readJson(req));
-      if (!conn) { db = openStore(storePath); conn = db.connect(); }
+      // Built in place: the same store for this page, so the store generation stays.
+      if (!conn) { db = openStore(storePath); conn = db.connect(); handles.set(storePath, { db, conn }); consoleConn = analysisConn = null; }
       // A failed build rolls back its transaction, leaving no Profile, so the next POST simply retries.
       const counts = buildStore(conn, profile);
       return send(res, 201, { profile: getProfile(conn), counts });
@@ -267,7 +393,7 @@ export function createServer(storePath, options = {}) {
       // Everything that can refuse the change is checked first: a refused change makes no backup.
       checkProfileChange(conn, profile, body.mode, body.confirm, { typed: true });
       if (isNoChange(conn, profile, body.mode)) return send(res, 200, { profile, unchanged: true });
-      if (consoleBusy || analyses || chat?.info().busy || extractor?.busy() || grower?.busy()) return send(res, 503, { error: 'A query is running; try again in a moment.' });
+      if (busy()) return send(res, 503, { error: 'A query is running; try again in a moment.' });
       // Then the backup; a change that still fails rolls back, and the backup is there either way.
       const backup = backupStore(db, conn, storePath);
       const result = changeProfile(conn, storePath, profile, body.mode, null, { dropAdded: body.mode === 'reset' && body.dropAdded === true });
@@ -334,7 +460,12 @@ export function createServer(storePath, options = {}) {
     if (host !== '127.0.0.1' && host !== 'localhost') return send(res, 403, { error: 'Forbidden host.' });
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
     try {
-      if (pathname.startsWith('/api/')) return await api(req, res, pathname, searchParams);
+      if (pathname.startsWith('/api/')) {
+        res.setHeader(STORE_HEADER, generation);
+        inflight++;
+        res.on('close', () => { inflight--; });
+        return await api(req, res, pathname, searchParams);
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed.' });
       // Use the raw path so encoded traversal like %2e%2e is checked by safePath, not pre-normalised away.
       const raw = req.url.split('?')[0];
@@ -350,16 +481,23 @@ export function createServer(storePath, options = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const storePath = process.env.SYNOME_STORE ?? path.join(here, 'data', 'synome.rl');
   const port = Number(process.env.PORT ?? 4747);
+  // npm run demo:male → node server.js --demo male: a copy of that demo patient's store (the own store is not opened).
   const url = `http://127.0.0.1:${port}`;
   // One plain line and a non-zero exit, no stack trace: the usual cause is a second start.
   const quit = (line) => { console.error(line); process.exit(1); };
+  const at = process.argv.indexOf('--demo');
+  const demo = at > 0 ? process.argv[at + 1] ?? '' : null;
+  if (demo !== null && !Object.hasOwn(PATIENTS, demo)) quit(`--demo needs a demo patient: ${Object.keys(PATIENTS).join(' or ')} (npm run demo:male, npm run demo:female).`);
+  // A path as the person knows it: relative to the project when inside it, else absolute.
+  const shown = (p) => { const r = path.relative(here, path.resolve(p)); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : path.resolve(p); };
   // The API key for the chat: ANTHROPIC_API_KEY from the environment, or from .env in the project folder (Node's own
   // loader; a variable already set in the environment wins). Only whether a key exists is ever printed.
   try { process.loadEnvFile(path.join(here, '.env')); } catch (err) { if (err.code !== 'ENOENT') console.error(`Could not read .env (${err.code ?? err.name}); the chat stays off.`); }
   let server;
   try {
-    server = createServer(storePath);
+    server = createServer(storePath, { demo });
   } catch (err) {
+    if (/^Unknown demo patient/.test(err.message)) quit(err.message);
     // The store opened, but its body knowledge could not be brought up to date (the transaction rolled back).
     if (err.knowledge) quit(`Cannot update the body knowledge in ${storePath}: ${err.message} Your data was not changed.`);
     // Relate reports a store held by another process only as "internal error", so name every cause.
@@ -369,5 +507,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (err.code === 'EADDRINUSE') quit(`Port ${port} is in use: Synome is already running at ${url}, or another program uses that port.`);
     quit(`Cannot start Synome: ${err.message}`);
   });
-  server.listen(port, '127.0.0.1', () => console.log(`Synome running at ${url} (chat: ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off, no ANTHROPIC_API_KEY'})`));
+  server.listen(port, '127.0.0.1', () => console.log(`Synome running at ${url}${demo ? ` with the demo patient ${PATIENTS[demo].name} (synthetic data, a copy in ${shown(path.join(path.dirname(path.resolve(storePath)), 'demo'))})` : ''} (chat: ${process.env.ANTHROPIC_API_KEY ? 'on' : 'off, no ANTHROPIC_API_KEY'})`));
 }

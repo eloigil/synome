@@ -229,6 +229,9 @@ export default [
     { aliases: ['ACTH', 'corticotropin'], alt: ['ng/L', 4.54], MEASURES: ['molecule:acth'], ranges: [['any', ADULT, null, 1.6, 13.9]] }),
   m('hcg', 'Human chorionic gonadotropin', 'IU/L', 'Hormones', 'The pregnancy hormone; below 5 IU/L means not pregnant.', {
     sex: 'female', aliases: ['hCG', 'beta-hCG', 'β-hCG', 'pregnancy test'], MEASURES: ['molecule:hcg'], ranges: [['female', 12, null, null, 5]] }),
+  // The yes/no urine test done before an X-ray or a new medicine (the blood test above gives a number).
+  m('urine-hcg', 'Urine pregnancy test', 'result (0 negative, 1 positive)', 'Hormones', 'A urine strip that detects hCG; positive means pregnant.', {
+    sex: 'female', aliases: ['urine hCG', 'UPT', 'urine beta-hCG'], MEASURES: ['molecule:hcg'], ranges: [['female', 12, null, null, 0]] }),
   m('psa', 'Prostate-specific antigen', 'µg/L', 'Hormones', 'A prostate protein that rises with age, prostate enlargement, inflammation and cancer; the upper limit rises with age.', {
     sex: 'male', aliases: ['PSA', 'total PSA'], alt: ['ng/mL', 1], MEASURES: ['molecule:psa'],
     ranges: [['male', 40, 50, null, 2.5], ['male', 50, 60, null, 3.5], ['male', 60, 70, null, 4.5], ['male', 70, null, null, 6.5]] }),

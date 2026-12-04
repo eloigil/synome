@@ -10,6 +10,9 @@
   },
   "scripts": {
     "start": "node server.js",
+    "demo:male": "node server.js --demo male",
+    "demo:female": "node server.js --demo female",
+    "build:demo": "node tools/build-demo.mjs",
     "test": "node --test"
   },
   "dependencies": {

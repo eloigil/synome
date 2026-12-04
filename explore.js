@@ -4,7 +4,7 @@
 // Wording rule (DESIGN section 6): nothing here may read as a diagnosis: no "you have", no probabilities.
 import { AS_OF } from './store.js';
 import { isRealDate, today } from './records.js';
-import { STATUS_WORDS, PRESENCE_TYPES, CAUSAL_TYPES, stateWord, AI_ADDED } from './public/shared.js';
+import { STATUS_WORDS, PRESENCE_TYPES, CAUSAL_TYPES, stateWord, AI_ADDED, shown } from './public/shared.js';
 
 export const HOPS = 3, MAX_HOPS = 5;
 export const MAX_PATHS = 3000; // paths read per analysis (inside the engine); above it the result says it was capped
@@ -17,7 +17,8 @@ export const OBSERVATION_RULE = 'An AI observation of an image is shown beside a
 export const HEADING = 'Possible explanations to discuss with a doctor';
 export const NOTICE = 'AI-drafted, unverified biology. Not medical advice, not a diagnosis.';
 export const ORDER = 'Order: causes with more of your abnormal results on the path (in the direction the path needs) come first; '
-  + 'ties go to causes you recorded yourself (a medicine you take, a symptom or condition), then fewer steps, then fewer results pointing the other way. '
+  + 'ties go to causes you recorded yourself (a medicine you take, a symptom or condition), then to causes with more of your other abnormal results that are direct effects of the cause ("also fits": one step from it, in the direction it would move them, not on the path; shown, never added to the count), '
+  + 'then fewer steps, then fewer results pointing the other way, then fewer results in range, then by name. '
   + 'Below them: causes you recorded yourself with no results on the path, then causes whose results on the path are in range, then causes your results point against, then causes with no data from you. '
   + 'Recorded medicines, symptoms and conditions are shown, never counted.';
 // A start with nothing downstream: a lab test is a measurement; anything else is an end point in the graph.
@@ -72,9 +73,16 @@ WITH p, c, explained, $sign * ${SIGN} AS need
 // Not having a condition, a symptom or a medicine is not a cause.
 WHERE need = 1 OR NOT (c:Condition OR c:Symptom OR c:Medication)
 LIMIT $maxPaths
-WITH c, need, collect({hops: length(p), ${STEPS},
+WITH c, need, explained, collect({hops: length(p), ${STEPS},
     records: [n IN nodes(p) | ${RECORDS('n', 'explained')}]}) AS paths
-RETURN elementId(c) AS id, c.name AS name, labels(c)[0] AS type, need, ${MIN_HOPS(hops)} AS hops, size(paths) AS pathCount, paths
+// "Also fits": the person's latest abnormal results that are direct effects of the cause (one seed RAISES / LOWERS link
+// from it, to a node a result measures), in the direction the cause would move them; not what is being explained.
+WITH c, need, paths, COLLECT { MATCH (c)-[l:RAISES|LOWERS]->(m) WHERE NOT m IN explained AND NOT ${AI_ADDED('l')}
+      MATCH (m)<-[:MEASURES*0..1]-(x)<-[:OF]-(rec:Result) WHERE NOT x IN explained AND rec.status IN ['high', 'low'] AND rec.date <= date($asOf)
+        AND (rec.status = 'high') = (need * CASE type(l) WHEN 'RAISES' THEN 1 ELSE -1 END = 1)
+        AND NOT EXISTS { MATCH (x)<-[:OF]-(newer:Result) WHERE newer.date <= date($asOf) AND (newer.date > rec.date OR (newer.date = rec.date AND newer.createdAt > rec.createdAt)) }
+      RETURN DISTINCT rec {id: elementId(rec), kind: 'Result', of: x.name, .value, .valueText, .unit, .status, date: toString(rec.date)} AS rec } AS also
+RETURN elementId(c) AS id, c.name AS name, labels(c)[0] AS type, need, ${MIN_HOPS(hops)} AS hops, size(paths) AS pathCount, paths, also
 ORDER BY hops, name`;
 }
 
@@ -99,7 +107,7 @@ const changeWords = (type, name, d) => (PRESENCE.has(type) ? `${d > 0 ? 'more' :
 const status = (s) => (Object.hasOwn(STATUS_WORDS, s) ? STATUS_WORDS[s] : STATUS_WORDS.unknown).toLowerCase();
 // A result: "your ferritin: 10 µg/L on 2026-03-01, low". A taking or episode (context): "you recorded: taking omeprazole since …".
 const recordWords = (r) => (r.kind === 'Result'
-  ? `your ${lc(r.of)}: ${r.value ?? r.valueText ?? '?'}${r.unit ? ' ' + r.unit : ''} on ${r.date}, ${status(r.status)}`
+  ? `your ${lc(r.of)}: ${shown(r.value) ?? r.valueText ?? '?'}${r.unit ? ' ' + r.unit : ''} on ${r.date}, ${status(r.status)}`
   : `you recorded: ${r.kind === 'Taking' ? 'taking ' : ''}${lc(r.of)} since ${r.date}${r.end ? ` (until ${r.end})` : ''}`);
 
 // One path as steps: each link with its sign and how, and the direction it gives the next node.
@@ -343,9 +351,11 @@ export async function traceBack(conn, params, options = {}) {
   out.rows = rows.map((r) => {
     const scored = r.paths.map((x) => scorePath(x, r.need)).sort(byEvidence);
     const best = scored[0];
+    const onPath = new Set(best.nodes.flatMap((n) => n.records.map((x) => x.id)));
+    const alsoFits = (r.also ?? []).filter((x) => !onPath.has(x.id)).map((x) => ({ ...x, text: recordWords(x) }));
     return { id: r.id, name: r.name, type: r.type, need: r.need > 0 ? 'up' : 'down', words: causeWords(r.type, r.name, r.need), group: groupOf(best),
-      hops: best.hops, ai: best.ai, support: best.support, counter: best.counter, inRange: best.inRange, context: best.context, own: best.own, pathCount: r.pathCount, otherPaths: r.pathCount - 1, best };
-  }).sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || byEvidence(a, b) || a.name.localeCompare(b.name));
+      hops: best.hops, ai: best.ai, support: best.support, alsoFits, counter: best.counter, inRange: best.inRange, context: best.context, own: best.own, pathCount: r.pathCount, otherPaths: r.pathCount - 1, best };
+  }).sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || b.support - a.support || (b.own.length > 0) - (a.own.length > 0) || b.alsoFits.length - a.alsoFits.length || byEvidence(a, b) || a.name.localeCompare(b.name));
   const k = out.rows.filter((r) => r.group === 'supported').length;
   out.summary = !out.rows.length ? `The graph links nothing to ${target} within ${params.hops} step${params.hops === 1 ? '' : 's'}.`
     : `The graph links ${out.rows.length} possible cause${out.rows.length === 1 ? '' : 's'} to ${target} within ${params.hops} step${params.hops === 1 ? '' : 's'}; for ${k} of them, at least one of your abnormal results lies on the path (as of ${params.date}).`;

@@ -7,15 +7,40 @@ export function el(tag, text, className) {
   return e;
 }
 
+// The store this page was loaded for: the server's store generation, from the first API answer. Every request sends it
+// back, so after a switch to another store (or a restore) this page can never read or write the new one by mistake: the
+// server answers 409 "stale-page" and the page asks to be reloaded.
+let storeToken = null;
+export async function apiFetch(url, options = {}) {
+  const headers = new Headers(options.headers);
+  if (storeToken) headers.set('X-Synome-Store', storeToken);
+  const r = await fetch(url, { ...options, headers });
+  storeToken ??= r.headers.get('X-Synome-Store');
+  if (r.status === 409) r.clone().json().then((b) => { if (b?.code === 'stale-page') showStale(); }, () => {});
+  return r;
+}
+function showStale() {
+  if (document.getElementById('stale-page')) return;
+  const d = el('dialog');
+  d.id = 'stale-page';
+  const reload = el('button', 'Reload');
+  reload.type = 'button';
+  reload.addEventListener('click', () => location.reload());
+  d.append(el('h2', 'This page is out of date'), el('p', 'This page is out of date (the store was switched). Reload.'), reload);
+  d.addEventListener('cancel', (e) => e.preventDefault());
+  document.body.append(d);
+  d.showModal();
+}
+
 export async function fetchOk(url, options) {
-  const r = await fetch(url, options);
+  const r = await apiFetch(url, options);
   if (!r.ok) throw new Error(`Could not load ${url} (${r.status})`);
   return r;
 }
 
 // JSON from the API, or an Error carrying the server's message, code and status.
 export async function getJson(url, options) {
-  const r = await fetch(url, options);
+  const r = await apiFetch(url, options);
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(body.error ?? `Request failed (${r.status})`), { code: body.code ?? null, status: r.status });
   return body;

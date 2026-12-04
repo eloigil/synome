@@ -1,0 +1,13 @@
+{
+  "note": "Real output of the Synome chat (Claude API), captured once from a copy of this demo store and replayed by tools/build-demo.mjs through saveObservation and saveHypothesis. Not hand-written.",
+  "observations": [
+    {
+      "question": "Please look at my wrist X-ray from 12 September 2026 and describe what you see. Then, using my X-ray reports and bone markers, save a short hypothesis about how the wrist is healing that I can discuss with my doctor.",
+      "document": "f04",
+      "model": "claude-opus-5-5",
+      "capturedAt": "2026-12-03T23:43:28Z",
+      "text": "Image is labelled \"SYNTHETIC IMAGE – not a real radiograph\": a simplified drawing, not a real X-ray. Single PA-style view of a right hand and wrist, marked \"R\", dated 12/09/2026. Five finger bones, two rows of round wrist bones, and two forearm bones are drawn in light grey on a dark background. Near the lower end of the larger forearm bone (thumb side), a dark zig-zag line crosses the bone horizontally, a short distance below the wrist bones. The bone pieces above and below the line stay roughly lined up in this view. The smaller forearm bone has a pointed tip and shows no line. Grey soft-tissue outline around the wrist."
+    }
+  ],
+  "hypotheses": []
+}
