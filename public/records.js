@@ -87,6 +87,31 @@ export function setupRecords(pane, { showTab, docDialog }) {
     b.addEventListener('click', action);
     return b;
   };
+  // A row's actions behind a three-dots button. A native popover: a click outside or Escape closes it, and it sits in
+  // the top layer so the pane's scrolling cannot clip it. Placed under the button, or above when there is no room.
+  let menus = 0;
+  const menu = (name, items) => {
+    const pop = el('div', null, 'menu');
+    pop.popover = 'auto'; pop.id = `row-menu-${++menus}`;
+    pop.setAttribute('role', 'group');
+    pop.append(...items);
+    pop.addEventListener('click', () => pop.hidePopover());
+    const b = el('button', '⋯', 'chip more');
+    b.type = 'button';
+    b.setAttribute('aria-label', `Actions for ${name}`);
+    b.setAttribute('popovertarget', pop.id);
+    pop.addEventListener('toggle', (e) => {
+      if (e.newState !== 'open') return;
+      const r = b.getBoundingClientRect(), h = pop.offsetHeight;
+      pop.style.top = `${r.bottom + 6 + h > innerHeight ? r.top - 6 - h : r.bottom + 6}px`;
+      pop.style.right = `${document.documentElement.clientWidth - r.right}px`;
+      addEventListener('scroll', () => pop.hidePopover(), { capture: true, once: true });
+    });
+    const box = el('td', null, 'actions');
+    box.append(b, pop);
+    return box;
+  };
+  const danger = (b) => { b.classList.add('danger'); return b; };
   const toolbar = el('div', null, 'toolbar');
   toolbar.append(
     button('Add records', () => openConfirm({ rows: [{ kind: 'result' }], title: 'Add records', intro: 'Type each record (use the buttons to add rows of other kinds). Nothing is saved until you press Save; values outside the range are marked in red.' })),
@@ -170,24 +195,24 @@ export function setupRecords(pane, { showTab, docDialog }) {
         const row = el('tr');
         if (later(r)) { row.className = 'later'; row.title = `After the as-of date (${asOf.date})`; }
         for (const c of cells(r)) { const td = el('td'); td.append(c ?? ''); row.append(td); }
-        const actions = el('td', null, 'actions');
+        const actions = [];
         // A symptom or condition, or a result outside its range: what could cause it?
         const why = r.target && ((r.kind === 'episode') || (r.kind === 'result' && (r.status === 'low' || r.status === 'high')));
-        if (why) actions.append(button('Trace back', () => explore({ mode: 'traceback', id: r.target.id, dir: r.kind === 'result' ? r.status : 'high' })), ' ');
-        if (r.kind === 'taking' && r.target) actions.append(button('What if', () => explore({ mode: 'whatif', id: r.target.id, dir: 'high' })), ' ');
+        if (why) actions.push(button('Trace back: what could cause this?', () => explore({ mode: 'traceback', id: r.target.id, dir: r.kind === 'result' ? r.status : 'high' })));
+        if (r.kind === 'taking' && r.target) actions.push(button('What if: what does it affect?', () => explore({ mode: 'whatif', id: r.target.id, dir: 'high' })));
         // No range printed and none in the graph for this sex and age: offer a web lookup (never automatic).
         if (r.kind === 'result' && r.target && r.status === 'unknown' && r.rangeSource === 'none' && r.value != null && !r.target.otherSex) {
-          const b = button('Find range', () => growDialog('Look up the normal range?', [`${r.target.name}: your report printed no range and the graph has none for your sex and age.`,
+          const b = button('Find the normal range', () => growDialog('Look up the normal range?', [`${r.target.name}: your report printed no range and the graph has none for your sex and age.`,
             'A range found is saved as AI-added knowledge with its sources (you can remove it), and your results are checked against it.'], 'Look it up', async (webSearch) => {
             const g = await runGrowth({ mode: 'range', markerId: r.target.id, date: r.date, webSearch }, `Looking up a normal range for ${r.target.name}`);
             if (g) showRun(g);
           }, { range: true }));
           if (!aiOn) { b.disabled = true; b.title = 'Needs an Anthropic API key in .env.'; }
-          actions.append(b, ' ');
+          actions.push(b);
         }
-        actions.append(button('Edit', () => openConfirm({ rows: [asInput(r)], title: 'Edit record', defaultDate: r.date ?? r.start })), ' ', button('Delete', () => remove(r)));
+        actions.push(button('Edit', () => openConfirm({ rows: [asInput(r)], single: true, title: 'Edit record', defaultDate: r.date ?? r.start })), danger(button('Delete', () => remove(r))));
         if (r.note) row.title = `Note: ${r.note}`;
-        row.append(actions);
+        row.append(menu(r.name, actions));
         table.append(row);
       }
       s.append(table);
@@ -224,7 +249,7 @@ export function setupRecords(pane, { showTab, docDialog }) {
         }
         const part = el('td');
         for (const p of d.shows) part.append(button(p.name, () => goTo(p.id), 'link'), ' ');
-        const actions = el('td', null, 'actions');
+        const actions = [];
         if (d.path) {
           const open = el('a', 'Open');
           open.href = `/api/documents/${encodeURIComponent(d.id)}/file`;
@@ -232,15 +257,15 @@ export function setupRecords(pane, { showTab, docDialog }) {
           const down = el('a', 'Download');
           down.href = open.href + '?download=1';
           down.setAttribute('download', '');
-          actions.append(open, ' ', down, ' ');
+          actions.push(open, down);
         }
         if (readable(d)) {
           const b = button(d.readByAi ? 'Read again' : 'Read with AI', () => readWithAi(d));
           if (!aiOn) { b.disabled = true; b.title = 'Needs an Anthropic API key in .env (see the note above the documents).'; }
-          actions.append(b, ' ');
+          actions.push(b);
         }
-        actions.append(button('Add rows from it', () => fromDocument(d, data.documents)), ' ', button('Delete', () => removeDocument(d)));
-        row.append(el('td', d.date), el('td', DOC_KINDS[d.kind] ?? d.kind), name, part, el('td', String(d.records.length)), actions);
+        actions.push(button('Add rows from it', () => fromDocument(d, data.documents)), danger(button('Delete', () => removeDocument(d))));
+        row.append(el('td', d.date), el('td', DOC_KINDS[d.kind] ?? d.kind), name, part, el('td', String(d.records.length)), menu(d.originalName ?? 'this document', actions));
         table.append(row);
       }
       s.append(table);

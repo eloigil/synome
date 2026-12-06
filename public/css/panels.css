@@ -45,12 +45,26 @@
 #records-pane[hidden], #graph-pane[hidden], #explore-pane[hidden] { display: none; }
 .toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
 table.list { border-collapse: collapse; width: 100%; font-size: 13px; }
-table.list th, table.list td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-table.list th { color: var(--muted); font-size: 11px; }
+table.list th, table.list td { text-align: left; vertical-align: top; padding: 10px 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+table.list th { color: var(--muted); font-size: 11px; padding-bottom: 6px; white-space: nowrap; }
+table.list td:first-child { white-space: nowrap; color: var(--muted); }
+table.list tr { transition: background-color var(--dur-quick) var(--ease); }
+table.list tr:hover td { background: rgb(255 255 255 / .45); }
+table.list tr:last-child td { border-bottom: 0; }
 table.list tr.later { opacity: .5; }
-#records-pane h3 { margin: 14px 0 4px; font-size: 14px; }
-.actions { white-space: nowrap; }
-.actions a { color: var(--text); }
+table.list .status + .small { display: block; margin-top: 2px; }
+#records-pane h3 { margin: 26px 0 2px; font-size: 14px; }
+#records-pane section:first-of-type h3 { margin-top: 10px; }
+/* row actions: a three-dots button that opens a small menu */
+table.list td.actions { width: 1%; padding: 6px 4px; text-align: right; }
+.actions .more { padding: 2px 10px 6px; font-size: 16px; line-height: 1; letter-spacing: 0; background: none; box-shadow: none; color: var(--muted); }
+.actions .more:hover, .actions .more:has(+ .menu:popover-open) { background: var(--raised); color: var(--text); box-shadow: var(--shadow-raised); }
+.menu { position: fixed; inset: auto; margin: 0; min-width: 190px; padding: 6px; border: 0; border-radius: 14px; background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop); }
+.menu:popover-open { display: grid; animation: arrive var(--dur-quick) var(--ease); transform-origin: top right; }
+.menu button, .menu a { display: block; padding: 8px 12px; border-radius: 9px; background: none; box-shadow: none; color: var(--text); font-size: 13px; font-weight: normal; text-align: left; text-transform: none; letter-spacing: 0; text-decoration: none; white-space: nowrap; }
+.menu button:hover, .menu a:hover { background: var(--bg); box-shadow: none; }
+.menu .danger { color: var(--bad); }
+.menu .danger:hover { background: var(--bad-soft); }
 .doc-text { white-space: pre-wrap; margin: 4px 0; }
 .status { display: inline-block; white-space: nowrap; padding: 0 10px; border-radius: var(--pill); font-size: 11px; text-transform: uppercase; letter-spacing: var(--track); }
 .bad b, .bad { color: var(--bad); }
@@ -79,6 +93,24 @@ table.rows details textarea { display: block; margin-top: 4px; }
 table.rows input[aria-invalid=true] { box-shadow: var(--shadow-inset), 0 0 0 1px var(--bad); }
 .out { min-width: 130px; } .out.bad { color: var(--bad); }
 .implausible { color: var(--bad); background: var(--bad-soft); padding: 2px 8px; border-radius: var(--pill); display: inline-block; }
+/* editing one saved record: the same row laid out as a form, each cell labelled by its column name */
+dialog.confirm.single { width: min(560px, 94vw); }
+.confirm.single .confirm-head { padding: 22px 26px 0; } .confirm.single .confirm-body { padding: 14px 26px 4px; min-height: 0; } .confirm.single .confirm-foot { padding: 16px 26px 22px; }
+.confirm.single .adders, .confirm.single .confirm-body h3, .confirm.single table.rows tr:first-child, .confirm.single tr:not(.msg) > td:first-child, .confirm.single tr:not(.msg) > td:last-child, .confirm.single details > summary { display: none; }
+.confirm.single table.rows, .confirm.single tr.msg:not([hidden]), .confirm.single tr.msg td { display: block; }
+.confirm.single table.rows tr:not(.msg, :first-child) { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 12px; }
+.confirm.single table.rows td { grid-column: span 2; padding: 0; box-shadow: none; }
+.confirm.single table.rows td:nth-child(2), .confirm.single table.rows td.out, .confirm.single table.rows td:has(textarea) { grid-column: 1 / -1; }
+.confirm.single table.rows td[data-label^="Printed range"] { grid-column: span 3; }
+.confirm.single .field-label { margin-top: 12px; }
+.confirm.single table.rows td[data-label]::before, .confirm.single .field-label { content: attr(data-label); display: block; margin-bottom: 5px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: var(--track-tight); }
+.confirm.single table.rows input:not([type=checkbox]), .confirm.single table.rows select, .confirm.single table.rows textarea { width: 100%; box-sizing: border-box; padding: 8px 12px; font-size: 14px; }
+.confirm.single table.rows select:not([hidden]) { margin-top: 6px; }
+.confirm.single table.rows td.out { padding: 12px 14px; border-radius: 12px; background: var(--bg); font-size: 14px; }
+.confirm.single table.rows td.out.ok b { color: var(--raises); } .confirm.single table.rows td.out b { display: block; }
+.confirm.single table.rows details label { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.confirm.single table.rows tr.msg td { padding: 12px 0 0; border: 0; font-size: 13px; }
+.confirm.single table.rows tr.msg td > * + * { margin-top: 4px; }
 dialog.ask .buttons, .dialog-buttons { display: flex; gap: 8px; justify-content: flex-end; }
 #doc-dialog, #profile-dialog { width: min(520px, 94vw); }
 #doc-dialog textarea { width: 100%; min-height: 90px; }

@@ -6,7 +6,9 @@
 //     start, end, rangeLow, rangeHigh (as printed on the report), dose, severity, text, note, originalText,
 //     id (when editing a saved record), include (false = start unticked), hints (lines shown under the row, e.g. from
 //     the AI reading; never saved) }
-// openConfirm({ rows, documentId, title, defaultDate, intro, sideText, sideDoc }) resolves to the saved record ids, or null.
+// openConfirm({ rows, documentId, title, defaultDate, intro, sideText, sideDoc, single }) resolves to the saved record ids, or null.
+// single: one saved record being edited. The same row is laid out as a form (confirm.single in panels.css): no tick box,
+// no adding or removing rows.
 import { el, getJson, postJson, flash, apiFetch } from './util.js';
 import { SEVERITIES, looksNumeric, statusText, valueWithUnit } from './shared.js';
 import { recordsChanged, today } from './time.js';
@@ -34,8 +36,8 @@ const plainRow = ({ hints, aiRead, notInGraph, choices, added, suggest, ...row }
 // sideText: the document's own text (e.g. a pasted report), shown beside the table while typing rows from it.
 // sideDoc: { id, mime, path } of the stored file, shown beside the table (image, PDF or text) so each value can be checked.
 // Rows may carry `choices` (other matching items, e.g. body parts), offered in the row's picker.
-export function openConfirm({ rows = [], documentId = null, title = 'Check before saving', defaultDate = today(), intro = null, sideText = null, sideDoc = null } = {}) {
-  const dialog = el('dialog', null, 'confirm');
+export function openConfirm({ rows = [], documentId = null, title = 'Check before saving', defaultDate = today(), intro = null, sideText = null, sideDoc = null, single = false } = {}) {
+  const dialog = el('dialog', null, single ? 'confirm single' : 'confirm');
   dialog.setAttribute('aria-label', title);
   const status = el('span', null, 'muted');
   status.setAttribute('role', 'status');
@@ -43,7 +45,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
   const cancel = el('button', 'Cancel', 'secondary');
   const body = el('div', null, 'confirm-body');
   const head = el('div', null, 'confirm-head');
-  head.append(el('h2', title), el('p', intro ?? 'Check every row. Nothing is saved until you press Save; only ticked rows are saved. Values outside the range are marked in red.', 'muted'));
+  head.append(el('h2', title), el('p', intro ?? (single ? 'Nothing changes until you press Save.' : null) ?? 'Check every row. Nothing is saved until you press Save; only ticked rows are saved. Values outside the range are marked in red.', 'muted'));
   const adders = el('div', null, 'adders');
   for (const [kind, k] of Object.entries(KINDS)) {
     const b = el('button', k.add, 'chip');
@@ -90,6 +92,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
     const tr = el('tr');
     for (const h of ['Save', KINDS[kind].what, ...FIELDS[kind].map((f) => f[1]), ...(kind === 'result' ? ['Status'] : []), 'More', '']) tr.append(el('th', h));
     table.append(tr);
+    table.dataset.heads = JSON.stringify([...tr.children].map((th) => th.textContent));
     s.append(el('h3', KINDS[kind].title), table);
     // Keep sections in a fixed order.
     const order = Object.keys(KINDS);
@@ -193,6 +196,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
       const t = input('textarea', d[key], label);
       t.placeholder = label;
       t.addEventListener('input', () => { d[key] = t.value; schedule(); });
+      if (single && key === 'originalText') more.append(el('span', label, 'field-label')); // the form shows it once filled too
       more.append(t);
     }
     // An edited record linked to a document can be unlinked (the document itself stays).
@@ -205,7 +209,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
       more.append(label);
       more.open = true;
     }
-    if (d.note || d.originalText) more.open = true;
+    if (d.note || d.originalText || single) more.open = true;
     tr.append(cellOf(more));
     const remove = el('button', '×', 'icon');
     remove.type = 'button';
@@ -213,6 +217,9 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
     remove.setAttribute('aria-label', 'Remove this row');
     remove.addEventListener('click', () => { tr.remove(); item.msg.remove(); items.splice(items.indexOf(item), 1); schedule(); });
     tr.append(cellOf(remove));
+    // Each cell knows its column's name: the form layout shows it as the field's label.
+    const heads = JSON.parse(table.dataset.heads);
+    [...tr.children].forEach((td, k) => { td.dataset.label = { high: 'Printed range: high', More: 'Notes' }[heads[k]] ?? heads[k]; });
     const msg = el('tr', null, 'msg');
     const msgCell = el('td');
     msgCell.colSpan = tr.children.length;
@@ -262,7 +269,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
       item.choose.replaceChildren(first, ...cands.map((c) => { const o = el('option', `${c.name} (${c.labels.join(', ')})`); o.value = c.id; o.dataset.name = c.name; return o; }));
     }
     // A possible duplicate starts unticked (once; the user may tick it again).
-    if (r.duplicate && !item.dupSeen) { item.dupSeen = true; d.include = false; item.include.checked = false; }
+    if (r.duplicate && !item.dupSeen && !single) { item.dupSeen = true; d.include = false; item.include.checked = false; }
     const abnormal = !r.errors?.length && (r.status === 'low' || r.status === 'high');
     item.tr.classList.toggle('abnormal', abnormal);
     item.tr.classList.toggle('has-error', !!r.errors?.length);
@@ -285,7 +292,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
     const lines = [];
     if (r.target && (d.kind === 'episode' || r.target.name.toLowerCase() !== (d.name ?? '').trim().toLowerCase())) lines.push(el('span', `Matched: ${r.target.name} (${r.target.labels.join(', ')})`, 'muted'));
     for (const e of r.errors ?? []) lines.push(el('span', e, 'err'));
-    if (r.duplicate) lines.push(el('span', 'Possibly saved already: the same item on the same date is in your records. Left unticked; tick it to save anyway.', 'warn'));
+    if (r.duplicate) lines.push(el('span', `Possibly saved already: the same item on the same date is in your records. ${single ? 'Saving keeps both.' : 'Left unticked; tick it to save anyway.'}`, 'warn'));
     for (const w of r.warnings ?? []) lines.push(el('span', w, 'warn'));
     for (const h of d.hints ?? []) lines.push(el('span', h, d.notInGraph ? 'muted' : 'warn'));
     if (d.aiRead && d.originalText) lines.push(el('span', `On the document: "${d.originalText}"`, 'muted'));
@@ -338,10 +345,10 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
     const included = items.filter((i) => i.data.include !== false);
     const bad = included.filter((i) => i.result?.errors?.length);
     save.disabled = saving || pending || !included.length || bad.length > 0;
-    save.textContent = `Save ${included.length} row${included.length === 1 ? '' : 's'}`;
+    save.textContent = single ? 'Save changes' : `Save ${included.length} row${included.length === 1 ? '' : 's'}`;
     const twins = included.filter((i) => i.result?.batchDuplicate).length;
     status.textContent = previewError && !pending ? previewError : !items.length ? 'Add a row with the buttons above.' : pending ? 'Checking…'
-      : bad.length ? `${bad.length} ticked row${bad.length === 1 ? ' has' : 's have'} a problem (in red): fix or untick ${bad.length === 1 ? 'it' : 'them'}.`
+      : bad.length && single ? 'Fix the problem marked in red to save.' : bad.length ? `${bad.length} ticked row${bad.length === 1 ? ' has' : 's have'} a problem (in red): fix or untick ${bad.length === 1 ? 'it' : 'them'}.`
         : !included.length ? 'No rows ticked.'
           : twins ? `${twins} rows are the same test and date. Untick one, or save both.` : 'Ready to save.';
   }
