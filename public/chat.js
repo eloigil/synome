@@ -11,13 +11,15 @@ import { dayNum, AI_OBS_LABEL } from './shared.js';
 import { badge, showRun, knowledgeChanged } from './grow.js';
 
 const STARTERS = ['What do my latest results say?', 'What could explain my fatigue?', 'Chart my ferritin and haemoglobin', 'I started omeprazole 20 mg on 3 March'];
+const BUBBLE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M12 4C7.6 4 4 7 4 10.8c0 2 1 3.8 2.6 5L6 20l3.8-2c.7.2 1.4.3 2.2.3 4.4 0 8-3 8-6.8S16.4 4 12 4z"/><circle cx="9" cy="11" r=".6"/><circle cx="12" cy="11" r=".6"/><circle cx="15" cy="11" r=".6"/></svg>';
+const CHEVRON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const NOTICE = 'Your messages, and the parts of your graph and records the assistant reads to answer, are sent to Anthropic\'s API (Claude). The assistant can add missing knowledge to the graph (labelled AI-added), and with the web search switch on it runs web searches through Anthropic. Chats are not saved to your graph: New chat or restarting Synome clears them.';
 
 export function setupChat(pane, { showTab, openConsole }) {
-  let info = null, busy = false, keyless = false, pendingOutcome = null, open = window.innerWidth >= 1200; // collapsed by default on narrow windows
+  let info = null, busy = false, keyless = false, pendingOutcome = null, open = false; // floating launcher, collapsed by default
   const button = (text, action, cls = 'chip') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
 
-  const toggle = button('', () => setOpen(!open), 'chip icon');
+  const toggle = button('', () => setOpen(!open), 'launcher');
   const fresh = button('New chat', () => newChat(), 'chip');
   const head = el('div', null, 'chat-head');
   head.append(toggle, el('h2', 'Chat'), fresh);
@@ -48,13 +50,15 @@ export function setupChat(pane, { showTab, openConsole }) {
   const body = el('div', null, 'chat-body');
   body.append(notice, log, foot);
   pane.append(head, body);
+  pane.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) { setOpen(false); toggle.focus(); } });
 
   function setOpen(v) {
     open = v; // remembered for this page session only
     pane.classList.toggle('collapsed', !open);
+    pane.classList.toggle('was-open', !open);
     body.hidden = !open;
     fresh.hidden = !open || keyless;
-    toggle.textContent = open ? '⟩' : '⟨ Chat';
+    toggle.innerHTML = (open ? '' : `${BUBBLE}<span>Ask Synome</span>`) + CHEVRON; // static markup, no user text
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-label', open ? 'Collapse the chat' : 'Open the chat');
     if (open && !input.disabled) input.focus();

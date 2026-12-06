@@ -140,7 +140,10 @@ export function setupRecords(pane, { showTab, docDialog }) {
     switch (r.kind) {
       case 'result': {
         const low = r.rangeSource === 'report' ? r.rangeLow : r.appliedLow, high = r.rangeSource === 'report' ? r.rangeHigh : r.appliedHigh;
-        const s = el('span', statusText(r.status, low, high, r.unit), `status ${r.status}`);
+        const txt = statusText(r.status, low, high, r.unit), cut = txt.indexOf(' (');
+        const s = el('span'); // the word is the pill, the normal range stays quiet text
+        s.append(el('span', cut < 0 ? txt : txt.slice(0, cut), `status ${r.status}`));
+        if (cut >= 0) s.append(el('span', txt.slice(cut), 'muted small'));
         // A graph range added by an AI lookup says so; its sources are in the marker's details.
         const from = r.rangeAi ? button(t?.ai ? 'the graph (range added with this AI-added test)' : 'the graph (range added by AI lookup)', () => goTo(t?.id), 'link') : { report: 'the report', graph: 'the graph' }[r.rangeSource] ?? '—';
         return [r.date, link, valueWithUnit(r), s, from];

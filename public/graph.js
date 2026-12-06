@@ -4,7 +4,7 @@
 import { selection, select, explore } from './selection.js';
 import { asOf, today } from './time.js';
 import { el, getJson } from './util.js';
-import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES, AI_OBS_LABEL, shown, DOC_KINDS } from './shared.js';
+import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES, STATUS_WORDS, AI_OBS_LABEL, shown, DOC_KINDS } from './shared.js';
 import { badge, growControls, runGrowth, showRun, removeItem, provenance, sourceLinks, isAiAdded } from './grow.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -12,14 +12,14 @@ const PER_GROUP = 8; // drawn per group; the rest sit behind a "+k more" node
 
 // Distinct colours, given to the store's labels in sorted order (from /api/schema), so a label keeps its
 // colour; a label beyond the palette or not yet in the schema falls back to a hashed hue.
-const PALETTE = ['#5b9cf0', '#f2b84b', '#5fd08a', '#e8706a', '#b48cf2', '#4fd1d9', '#f28ac0', '#a3c95a', '#f5935a', '#9aa7b8'];
+const PALETTE = ['#6f93c4', '#c9a05c', '#6fa987', '#c47b74', '#9a86bd', '#6aa8ae', '#c283a5', '#9aae6a', '#c58d68', '#8f98a4'];
 let labelOrder = [];
 export function labelColor(label) {
   const i = labelOrder.indexOf(label);
   if (i >= 0 && i < PALETTE.length) return PALETTE[i];
   let h = 0;
   for (const ch of label) h = (h * 31 + ch.codePointAt(0)) % 360;
-  return `hsl(${h} 45% 70%)`;
+  return `hsl(${h} 30% 58%)`;
 }
 
 // Every link is drawn and named outward from the centre ("stomach — Belongs to → digestive tract"),
@@ -64,6 +64,52 @@ function idLabel(fma) {
 const nameOf = (n) => n.name ?? n.properties?.name ?? n.labels[0] ?? '(unnamed)';
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
+// Pill nodes: a soft raised capsule (drop shadow from an SVG filter), a type dot and an uppercase tracked name.
+// One line icon per node type (24 px grid, drawn in the type's colour); types without one keep a dot.
+const ICONS = {
+  Condition: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
+  Medication: '<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
+  Molecule: '<circle cx="12" cy="6" r="2.5"/><circle cx="5.5" cy="17" r="2.5"/><circle cx="18.5" cy="17" r="2.5"/><path d="M10.8 8.2 6.8 14.8M13.2 8.2l4 6.6M8 17h8"/>',
+  Process: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
+  Structure: '<circle cx="12" cy="5" r="2.5"/><path d="M7 21v-8a5 5 0 0 1 10 0v8"/>',
+  System: '<circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="19" cy="16.5" r="1.5"/><circle cx="5" cy="16.5" r="1.5"/><path d="M12 5.5v4M14.2 13.3l3.5 2.3M9.8 13.3l-3.5 2.3"/>',
+  Marker: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9"/>',
+  Symptom: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16v.5"/>',
+  Chart: '<path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6"/>',
+  Document: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/>',
+  Episode: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  Finding: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  Gene: '<path d="M7 3c0 6 10 6 10 12s-10 3-10 6M17 3c0 6-10 6-10 12s10 3 10 6M8.5 7h7M8.5 17h7"/>',
+  Hypothesis: '<path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-.7.6-1 1.2-1 2h-5c0-.8-.3-1.4-1-2Z"/>',
+  Mesh: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12 4 7.5"/>',
+  Profile: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/>',
+  Range: '<path d="M3 12h18M6 8v8M18 8v8"/>',
+  Record: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/>',
+  Result: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 14l2 2 4-4"/>',
+  Taking: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+};
+const ICON_ATTRS = { fill: 'none', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
+const CW = 8.4; // px per letter of the 11px tracked uppercase text
+const pw = (s, k = 1) => s.length * CW * k + 40;
+function pillDefs(defs, id) {
+  const f = svg('filter', { id, x: '-20%', y: '-40%', width: '140%', height: '200%' }, defs);
+  svg('feDropShadow', { dx: 3, dy: 3, stdDeviation: 3, 'flood-color': '#000', 'flood-opacity': 0.13, in: 'SourceGraphic', result: 'a' }, f);
+  svg('feDropShadow', { dx: -3, dy: -3, stdDeviation: 3, 'flood-color': '#fff', 'flood-opacity': 0.9, in: 'SourceGraphic', result: 'b' }, f);
+  const m = svg('feMerge', {}, f);
+  svg('feMergeNode', { in: 'b' }, m); svg('feMergeNode', { in: 'a' }, m);
+}
+function pill(g, label, w, { type, h = 26, cls = '', k = 1, shadow }) {
+  const color = type && labelColor(type);
+  const rect = svg('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: h / 2, class: `pill ${cls}`.trim(), filter: `url(#${shadow})` }, g);
+  if (type && Object.hasOwn(ICONS, type)) svg('g', { ...ICON_ATTRS, stroke: color, transform: `translate(${-w / 2 + 9},-7) scale(${14 / 24})` }, g).innerHTML = ICONS[type];
+  else if (color) svg('circle', { cx: -w / 2 + 16, r: 4.5, fill: color }, g);
+  svg('text', { x: -w / 2 + (color ? 28 : 16), y: 4, class: 'pt', ...(k > 1 && { 'font-size': 12 }) }, g).textContent = label;
+  return rect;
+}
+// Where the line from a rect's centre toward (tx, ty) leaves the rect (half sizes hw, hh).
+const edgePt = (cx, cy, hw, hh, tx, ty) => { const dx = tx - cx, dy = ty - cy, k = Math.min(hw / (Math.abs(dx) || 1e-9), hh / (Math.abs(dy) || 1e-9)); return [cx + dx * k, cy + dy * k]; };
+const SIGNS = { raises: '+', lowers: '−' };
+
 function svg(tag, attrs, parent) {
   const e = document.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -76,40 +122,42 @@ function svg(tag, attrs, parent) {
 // Clicking a node calls onPick(id). Labels alternate above and below, so long names have room.
 // `aiLinks`: per link, whether it was added by AI (drawn dotted); a node with `ai` gets the AI-added ring.
 export function drawChain(box, nodes, links, onPick, aiLinks = []) {
-  const W = Math.max(box.clientWidth || box.parentElement?.clientWidth || 0, 320), H = 150, R = 9; // drawn while still hidden: the parent's width
-  const gap = (W - 80) / Math.max(nodes.length - 1, 1);
-  const chars = Math.max(10, Math.floor((nodes.length > 2 ? gap * 1.9 : W / 2) / 7.2));
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Path: ${nodes.map((n) => n.name).join(', then ')}` });
+  const W = Math.max(box.clientWidth || box.parentElement?.clientWidth || 0, 320), H = 150; // drawn while still hidden: the parent's width
+  const n = nodes.length, w = n === 1 ? 200 : Math.max(70, Math.min(200, (W - 16) / n - 56)), chars = Math.floor((w - 40) / CW);
+  const gap = n > 1 ? (W - 16 - w) / (n - 1) : 0;
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Path: ${nodes.map((x, i) => x.name + (links[i] ? ` ${links[i]}` : '')).join(' ')}` });
   const defs = svg('defs', {}, root);
+  pillDefs(defs, 'chain-shadow');
   for (const kind of ['raises', 'lowers']) {
     const arrow = svg('marker', { id: `chain-${kind}`, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs);
     svg('path', { d: 'M0,0 L10,5 L0,10 z', class: `edge-head ${kind}` }, arrow);
   }
-  const x = (i) => (nodes.length === 1 ? W / 2 : 40 + i * gap), y = H / 2;
+  const x = (i) => (n === 1 ? W / 2 : 8 + w / 2 + i * gap), y = 62;
   links.forEach((sign, i) => {
-    svg('line', { x1: x(i) + R + 2, y1: y, x2: x(i + 1) - R - 3, y2: y, class: `edge ${sign}${aiLinks[i] ? ' ai-link' : ''}`, 'marker-end': `url(#chain-${sign})` }, root);
-    svg('text', { x: (x(i) + x(i + 1)) / 2, y: y + (i % 2 ? -8 : 16), class: `edge-label ${sign}`, 'text-anchor': 'middle' }, root).textContent = sign;
+    const line = svg('line', { x1: x(i) + w / 2 + 3, y1: y, x2: x(i + 1) - w / 2 - 5, y2: y, class: `edge ${sign}${aiLinks[i] ? ' ai-link' : ''}`, 'marker-end': `url(#chain-${sign})` }, root);
+    svg('title', {}, line).textContent = sign;
+    svg('text', { x: (x(i) + x(i + 1)) / 2, y: y - 7, class: `edge-sign ${sign}`, 'text-anchor': 'middle' }, root).textContent = SIGNS[sign] ?? sign;
   });
-  nodes.forEach((n, i) => {
+  nodes.forEach((nd, i) => {
     const g = svg('g', { class: 'nb', transform: `translate(${x(i)},${y})` }, root);
-    svg('circle', { r: R, fill: labelColor(n.type ?? 'Node'), ...(n.ai && { class: 'ai-node' }) }, g);
-    const up = i % 2 === 0;
-    const anchor = nodes.length > 1 && i === 0 ? 'start' : nodes.length > 1 && i === nodes.length - 1 ? 'end' : 'middle';
-    const dx = anchor === 'start' ? -R : anchor === 'end' ? R : 0;
-    svg('text', { x: dx, y: up ? -30 : 42, 'text-anchor': anchor }, g).textContent = short(n.name, chars);
-    if (n.note) svg('text', { x: dx, y: up ? -14 : 58, 'text-anchor': anchor, class: 'edge-label' }, g).textContent = n.note;
-    svg('title', {}, g).textContent = `${n.name} (${n.type}${n.ai ? ', AI-added' : ''})${n.note ? ': ' + n.note : ''}`;
+    const name = short(nd.name, chars);
+    pill(g, name, Math.min(w, pw(name)), { type: nd.type ?? 'Node', cls: nd.ai ? 'ai-node' : '', shadow: 'chain-shadow' });
+    if (nd.note) svg('text', { y: 36, 'text-anchor': 'middle', class: 'edge-label' }, g).textContent = nd.note;
+    svg('title', {}, g).textContent = `${nd.name} (${nd.type}${nd.ai ? ', AI-added' : ''})${nd.note ? ': ' + nd.note : ''}`;
     g.setAttribute('tabindex', '0');
     g.setAttribute('role', 'button');
-    g.setAttribute('aria-label', `Show ${n.name} in the graph`);
-    g.addEventListener('click', () => onPick(n.id));
-    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(n.id); } });
+    g.setAttribute('aria-label', `Show ${nd.name} in the graph`);
+    g.addEventListener('click', () => onPick(nd.id));
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(nd.id); } });
   });
   box.replaceChildren(root);
 }
 
 export function showGraph(svgBox, legend, details) {
   let request = 0, current = null;
+  const sub = el('p', null, 'muted'), head = el('header', null, 'pane-head');
+  head.append(el('h2', 'Connected biology'), sub);
+  svgBox.before(head);
   const schemaLabels = getJson('/api/schema').then((s) => { labelOrder = s.labels.map((l) => l.label).sort(); }, () => {});
 
   // Clicking a node, keyboard included.
@@ -122,28 +170,32 @@ export function showGraph(svgBox, legend, details) {
   }
 
   // Drawn at the pane's pixel size (text stays readable), and again when the pane resizes.
-  let last = null;
+  let last = null, drawnId = null;
   new ResizeObserver(() => last && draw(last)).observe(svgBox);
 
   function draw(data) {
     last = data;
     const { node, groups } = data;
     const W = Math.max(svgBox.clientWidth, 320), H = Math.max(svgBox.clientHeight, 240);
-    // Leave room for labels beside the ring; names are cut to the room there is (about 7 px a letter).
-    const CX = W / 2, CY = H / 2, RX = Math.max(W / 2 - 170, W * 0.25), RY = Math.max(H / 2 - 36, 60);
-    const chars = Math.max(10, Math.min(24, Math.floor((W / 2 - RX - 24) / 7)));
+    sub.textContent = `${nameOf(node)} · 1 hop`;
+    // Pills sit in two columns (right then left) so they stack without overlapping; their width follows the pane.
+    const maxPill = Math.min(260, Math.max(110, W * 0.3)), chars = Math.floor((maxPill - 40) / CW);
+    const CX = W / 2, CY = H / 2, RX = W / 2 - maxPill / 2 - 8, RY = Math.max(H / 2 - 30, 60);
     const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Neighbourhood of ${nameOf(node)}` });
     const defs = svg('defs', {}, root);
+    pillDefs(defs, 'pill-shadow');
+    if (node.id !== drawnId) root.classList.add('fresh');
+    drawnId = node.id;
     for (const kind of ['', 'raises', 'lowers']) {
       const arrow = svg('marker', { id: `arrow${kind && '-' + kind}`, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
       svg('path', { d: 'M0,0 L10,5 L0,10 z', class: `edge-head ${kind}` }, arrow);
     }
     const edges = svg('g', {}, root), nodes = svg('g', {}, root);
 
-    // One slot per drawn neighbour and per "+k more"; groups take neighbouring slots around an ellipse.
-    // A hub draws fewer neighbours per group: the ring holds about one label per 9 px of its height, so labels do not
-    // collide; with more than 6 groups the group names are left to the tooltips and the details list.
-    const budget = Math.max(10, Math.min(28, Math.floor(RY / 9)));
+    // One slot per drawn neighbour and per "+k more"; groups take neighbouring slots. Pills are 26 px high, so each
+    // column holds about one per 30 px; a hub draws fewer neighbours per group. With more than 6 groups the group
+    // names are left to the tooltips and the details list.
+    const budget = Math.max(8, Math.min(28, Math.floor(RY / 7.5)));
     const per = Math.max(1, Math.min(PER_GROUP, Math.floor(budget / Math.max(groups.length, 1))));
     const nameGroups = groups.length <= 6;
     const slots = [];
@@ -154,58 +206,64 @@ export function showGraph(svgBox, legend, details) {
     const seen = new Set([node.labels[0]]);
     const isAi = isAiAdded;
     let anyAi = isAi(node.properties);
-    const R = 9;
+    const cname = short(nameOf(node), 22), cw = pw(cname, 1.1), ch = 32;
+    const half = Math.ceil(slots.length / 2);
     slots.forEach((s, i) => {
-      const a = -Math.PI / 2 + (2 * Math.PI * (i + 0.5)) / slots.length;
-      const x = CX + RX * Math.cos(a), y = CY + RY * Math.sin(a);
-      // Edges run from the centre to the neighbour's circle.
-      const ux = Math.cos(a), uy = Math.sin(a) * RY / RX, len = Math.hypot(ux, uy);
-      const [sx, sy, ex, ey] = [CX + (ux / len) * 30, CY + (uy / len) * 30, x - (ux / len) * (R + 3), y - (uy / len) * (R + 3)];
-      const line = svg('line', { x1: sx, y1: sy, x2: ex, y2: ey }, edges);
+      const right = i < half, k = right ? i : i - half, m = right ? half : slots.length - half;
+      const tt = right ? -1 + (2 * (k + 0.5)) / m : 1 - (2 * (k + 0.5)) / m;
+      const x = CX + (right ? 1 : -1) * RX * (0.55 + 0.45 * Math.sqrt(1 - tt * tt)), y = CY + tt * RY * (m > 1 ? 1 : 0);
+      const label = s.more ? short(`+${s.more} more (${groupName(s.g)})`, chars) : short(nameOf(s.n), chars);
+      const w = Math.min(maxPill, pw(label));
+      // Edges are gently curved, from the centre pill's edge to the neighbour pill's edge.
+      const [x0, y0] = edgePt(CX, CY, cw / 2 + 3, ch / 2 + 3, x, y), [x1, y1] = edgePt(x, y, w / 2 + 4, 17, CX, CY);
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+      const [qx, qy] = [(x0 + x1) / 2 + nx * len * 0.1, (y0 + y1) / 2 + ny * len * 0.1];
+      const line = svg('path', { d: `M${x0},${y0} Q${qx},${qy} ${x1},${y1}`, fill: 'none' }, edges);
       const sign = SIGN[s.g.type];
       line.setAttribute('class', sign ? `edge ${sign}` : 'edge');
+      line.style.setProperty('--i', i);
       // Causal links point the true way (an incoming "Raised by" points at the centre); others point outward.
       if (!s.more) line.setAttribute(sign && !s.g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
-      const g = svg('g', { class: 'nb', transform: `translate(${x},${y})` }, nodes);
-      const right = Math.cos(a) >= -0.01;
-      const text = svg('text', { x: right ? R + 6 : -R - 6, y: 4, 'text-anchor': right ? 'start' : 'end' }, g);
+      const mx = 0.25 * x0 + 0.5 * qx + 0.25 * x1, my = 0.25 * y0 + 0.5 * qy + 0.25 * y1;
+      // "+" / "−" beside a causal edge (the title carries the words; "lowers" is also dashed).
+      if (sign && !s.more) svg('text', { x: mx + nx * 11, y: my + ny * 11 + 5, class: `edge-sign ${sign}`, 'text-anchor': 'middle' }, edges).textContent = SIGNS[sign];
+      const g = svg('g', { class: 'nb', transform: `translate(${x},${y})`, style: `--i:${i}` }, nodes);
       if (s.more) {
-        svg('circle', { r: R, class: 'more' }, g);
-        text.textContent = short(`+${s.more} more (${groupName(s.g)})`, chars + 8);
+        pill(g, label, w, { cls: 'more', shadow: 'pill-shadow' });
         clickable(g, () => showGroup(s.g), `Show all ${s.g.total}: ${groupName(s.g)}`);
       } else {
-        const label = s.n.labels[0] ?? 'Node';
-        seen.add(label);
-        svg('circle', { r: R, fill: labelColor(label), ...(s.n.ai && { class: 'ai-node' }) }, g);
+        const lab = s.n.labels[0] ?? 'Node';
+        seen.add(lab);
+        pill(g, label, w, { type: lab, cls: s.n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
         if (s.n.ai || s.n.aiLink) anyAi = true;
         if (s.n.aiLink) line.classList.add('ai-link');
-        text.textContent = short(nameOf(s.n), chars);
         svg('title', {}, g).textContent = `${nameOf(s.n)} (${s.n.labels.join(', ')}${s.n.ai ? ', AI-added' : ''}): ${groupName(s.g)}${s.n.aiLink ? ' (AI-added link)' : ''}${s.n.how ? `\n${s.n.how}` : ''}`;
         clickable(g, () => select(s.n.id, 'graph'), `${groupName(s.g)}: ${nameOf(s.n)}`);
       }
-      // Name each group once, on its first edge; alternate groups sit nearer and further out, so labels do not collide.
-      if (nameGroups && slots.findIndex((t) => t.g === s.g) === i) {
-        const f = groups.indexOf(s.g) % 2 ? 0.42 : 0.68;
-        const lx = CX + RX * f * Math.cos(a), ly = CY + RY * f * Math.sin(a);
-        svg('text', { x: lx, y: ly - 4, class: `edge-label ${SIGN[s.g.type] ?? ''}`, 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
-      }
+      // Name each unsigned group once, on its first edge (signed ones carry + / − instead).
+      if (nameGroups && !sign && slots.findIndex((t) => t.g === s.g) === i) svg('text', { x: mx - nx * 10, y: my - ny * 10 + 3, class: 'edge-label', 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
     });
 
     const c = svg('g', { class: 'centre', transform: `translate(${CX},${CY})` }, nodes);
-    svg('circle', { r: 26, fill: labelColor(node.labels[0] ?? 'Node'), ...(isAi(node.properties) && { class: 'ai-node' }) }, c);
-    svg('text', { y: 46, 'text-anchor': 'middle' }, c).textContent = short(nameOf(node), Math.floor(W / 9));
+    pill(c, cname, cw, { type: node.labels[0] ?? 'Node', h: ch, k: 1.1, cls: isAi(node.properties) ? 'ai-node' : '', shadow: 'pill-shadow' });
     if (!slots.length) svg('text', { x: CX, y: CY - 50, 'text-anchor': 'middle', class: 'edge-label' }, root).textContent = 'No relationships';
     svgBox.replaceChildren(root);
 
     legend.replaceChildren(...[...seen].sort().map((l) => {
       const item = el('span', l);
-      const dot = el('i', null, 'dot');
-      dot.style.background = labelColor(l);
-      item.prepend(dot);
+      if (Object.hasOwn(ICONS, l)) {
+        const ico = svg('svg', { ...ICON_ATTRS, viewBox: '0 0 24 24', width: 14, height: 14, stroke: labelColor(l), class: 'ico' });
+        ico.innerHTML = ICONS[l];
+        item.prepend(ico);
+      } else {
+        const dot = el('i', null, 'dot');
+        dot.style.background = labelColor(l);
+        item.prepend(dot);
+      }
       return item;
-    }), ...(groups.some((g) => SIGN[g.type]) ? [el('span', 'Raises ↑', 'raises'), el('span', 'Lowers ↓ (dashed)', 'lowers')] : []),
-    ...(anyAi ? [el('span', 'AI-added: dotted ring or dotted link', 'ai-legend')] : []),
-    el('span', `Read links outward from the centre: ${short(nameOf(node), 30)} → link → neighbour.`, 'muted'));
+    }), ...(groups.some((g) => SIGN[g.type]) ? [el('span', '+ raises', 'raises'), el('span', '− lowers (dashed)', 'lowers')] : []),
+    ...(anyAi ? [el('span', 'AI-added: dotted outline or link', 'ai-legend')] : []),
+    el('span', 'Links read outward from the centre.', 'muted'));
   }
 
   // A marker's normal ranges in plain words: the band for this profile, then every band.
@@ -262,17 +320,22 @@ export function showGraph(svgBox, legend, details) {
     const dl = el('dl');
     const row = (k, v, cls) => dl.append(el('dt', k), el('dd', String(v), cls));
     const seed = p.source === 'seed', mine = p.source === 'user', added = isAiAdded(p);
+    // A value shown large and light, with its status as a pill and the words below.
+    const valueBlock = (text, status, sub, onClick) => {
+      const b = el('div', null, 'value-block'), v = el(onClick ? 'button' : 'span', text, onClick ? 'link big' : 'big');
+      if (onClick) v.addEventListener('click', onClick);
+      b.append(v);
+      if (status && status !== 'unknown') b.append(el('span', STATUS_WORDS[status] ?? status, `st-pill st-${status}`));
+      b.append(el('p', sub, 'muted small'));
+      return b;
+    };
+    let hero = null;
     // A marker: the user's latest result on or before the as-of date.
     if (node.labels.includes('Marker')) {
       const when = asOf.date === today() ? 'today' : asOf.date;
       if (latest) {
-        const dd = el('dd');
-        const b = el('button', valueWithUnit(latest), 'link');
-        b.addEventListener('click', () => select(latest.eid, 'graph'));
         const report = latest.rangeSource === 'report';
-        dd.append(b, ` on ${latest.date} · `, el('span', statusText(latest.status, report ? latest.rangeLow : latest.appliedLow, report ? latest.rangeHigh : latest.appliedHigh, latest.unit), `status ${latest.status}`),
-          latest.rangeSource === 'report' ? el('span', ' (range printed on the report)', 'muted') : '');
-        dl.append(el('dt', `Your latest (as of ${when})`), dd);
+        hero = valueBlock(valueWithUnit(latest), latest.status, `${statusText(latest.status, report ? latest.rangeLow : latest.appliedLow, report ? latest.rangeHigh : latest.appliedHigh, latest.unit)}${report ? ' (range printed on the report)' : ''} · ${latest.date} (as of ${when})`, () => select(latest.eid, 'graph'));
       } else row(`Your latest (as of ${when})`, 'No result recorded', 'muted');
     }
     if (mine && node.labels.includes('Document') && p.path) {
@@ -297,8 +360,7 @@ export function showGraph(svgBox, legend, details) {
     // A result: its value with the unit (both units when converted) and its status in words with the range used.
     if (mine && node.labels.includes('Result')) {
       const report = p.rangeSource === 'report';
-      row('Result', valueWithUnit(p));
-      row('Status', statusText(p.status, report ? p.rangeLow : p.appliedLow, report ? p.rangeHigh : p.appliedHigh, p.unit));
+      hero = valueBlock(valueWithUnit(p), p.status, statusText(p.status, report ? p.rangeLow : p.appliedLow, report ? p.rangeHigh : p.appliedHigh, p.unit));
       for (const k of ['value', 'valueText', 'originalValue', 'originalUnit', 'status', 'appliedLow', 'appliedHigh']) skip.add(k);
     }
     // A document read with AI: one line instead of the internal marks.
@@ -317,6 +379,7 @@ export function showGraph(svgBox, legend, details) {
     if (mine) title.append(' ', el('span', 'Your data', 'badge user'));
     if (node.labels.includes('Observation')) title.append(' ', el('span', AI_OBS_LABEL, 'ai-badge'));
     const parts = [title];
+    if (hero) parts.push(hero);
     if (p.description) parts.push(el('p', p.description, 'description'));
     const actions = exploreActions(node, groups, latest);
     if (actions) parts.push(actions);
@@ -398,6 +461,7 @@ export function showGraph(svgBox, legend, details) {
     current = id;
     if (!id) {
       last = null;
+      sub.textContent = '';
       svgBox.replaceChildren(el('p', 'Select a body part, search, or click a node to explore the graph.', 'muted hint'));
       legend.replaceChildren();
       details.replaceChildren();

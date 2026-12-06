@@ -1,0 +1,101 @@
+.hyps { padding: 4px 16px 16px; }
+.hyps h3 { margin: 10px 0 4px; }
+.hyp { padding: 6px 0; } .hyp h4 { margin: 0; font-size: 14px; } .hyp p { margin: 2px 0; }
+#graph-pane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 42%); min-height: 0; }
+.pane-head { padding: 14px 24px 0; }
+.pane-head h2 { margin: 0; font-size: 12px; letter-spacing: .3em; }
+.pane-head p { margin: 2px 0 0; font-size: 12px; }
+#graph { min-height: 0; display: grid; }
+#graph svg { width: 100%; height: 100%; }
+/* A halo in the pane colour keeps labels readable where edges cross them. */
+:is(#graph, .chain) text { fill: var(--text); font-size: 12px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+:is(#graph, .chain) .edge { stroke: var(--text); stroke-opacity: .5; stroke-width: 1; }
+:is(#graph, .chain) .edge-head { fill: var(--text); fill-opacity: .6; }
+:is(#graph, .chain) .edge-label { fill: var(--muted); font-size: 11px; }
+/* Signed causal links: "+" raises, "−" lowers; "lowers" is also dashed, so the sign is never the only cue. */
+:is(#graph, .chain) .edge.lowers { stroke-dasharray: 5 4; }
+:is(#graph, .chain) .edge-sign { fill: var(--text); font-size: 17px; font-weight: 300; }
+/* Signed links carry their colour too: green raises, red lowers. */
+:is(#graph, .chain) .edge.raises { stroke: var(--raises); stroke-opacity: .9; } :is(#graph, .chain) .edge.lowers { stroke: var(--lowers); stroke-opacity: .9; }
+:is(#graph, .chain) .edge-head.raises, :is(#graph, .chain) .edge-sign.raises { fill: var(--raises); fill-opacity: 1; } :is(#graph, .chain) .edge-head.lowers, :is(#graph, .chain) .edge-sign.lowers { fill: var(--lowers); fill-opacity: 1; }
+#legend .raises { color: var(--raises); } #legend .lowers { color: var(--lowers); }
+#legend .ico { margin-right: 5px; vertical-align: -3px; }
+.badge { white-space: nowrap; display: inline-block; vertical-align: 2px; margin-left: 4px; padding: 1px 8px; border-radius: var(--pill); font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); }
+#details .description { margin: 4px 0 0; }
+#details .how { color: var(--muted); font-size: 12px; margin: 0 0 3px; }
+#details .loop { color: var(--accent-ink); }
+#details .range { color: var(--raises); font-weight: 600; }
+#details .bands { margin: 0 0 2px; padding-left: 16px; }
+/* Pill nodes */
+:is(#graph, .chain) .pill { fill: var(--bg); }
+:is(#graph, .chain) .pt { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; stroke: none; }
+:is(#graph, .chain) .centre .pill { fill: var(--accent); }
+:is(#graph, .chain) .centre .pt { font-weight: 600; font-size: 12px; }
+:is(#graph, .chain) .nb, :is(#graph, .chain) .nb * { cursor: pointer; }
+:is(#graph, .chain) .nb:hover .pt, :is(#graph, .chain) .nb:focus .pt { fill: var(--accent-ink); }
+:is(#graph, .chain) .nb:focus { outline: none; }
+:is(#graph, .chain) .nb:focus .pill { stroke: var(--accent-ink); stroke-width: 2; }
+:is(#graph, .chain) .pill.more { fill: none; stroke: var(--muted); stroke-dasharray: 3 3; filter: none; }
+:is(#graph, .chain) .pill.ai-node { stroke: var(--ai); stroke-width: 2; stroke-dasharray: 2 2; }
+:is(#graph, .chain) .edge.ai-link { stroke-dasharray: 2 3; }
+.hint { align-self: center; justify-self: center; padding: 16px; text-align: center; color: var(--muted); letter-spacing: .04em; font-size: 13px; }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 4px 24px; font-size: 11px; color: var(--muted); }
+#legend:empty { display: none; }
+#legend .ai-legend { color: var(--ai); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+#details { padding: 18px 24px 24px; overflow: auto; }
+#details > p, #details li { max-width: 68ch; }
+#details h2 { margin: 0 0 4px; font-size: 13px; letter-spacing: .26em; }
+#details h3 { margin: 20px 0 4px; }
+#details ul { margin: 0; padding-left: 18px; }
+.value-block { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 4px 0 6px; }
+.value-block .big { font-size: 34px; font-weight: 300; line-height: 1.15; letter-spacing: -.01em; }
+.value-block p { flex-basis: 100%; margin: 0; }
+.st-pill { padding: 1px 12px; border-radius: var(--pill); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; background: color-mix(in srgb, var(--raises) 14%, transparent); color: var(--raises); }
+.st-pill.st-low, .st-pill.st-high { background: var(--bad-soft); color: var(--bad); }
+/* Quiet actions */
+.explore-actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 6px 0 2px; }
+.explore-actions .chip, #details details.expand .chip { background: none; box-shadow: none; color: var(--muted); padding: 5px 10px; }
+.explore-actions .chip:hover { color: var(--accent-ink); background: var(--accent-soft); }
+#details details.expand { margin: 10px 0 2px; } #details details.expand summary { cursor: pointer; color: var(--muted); font-size: 11px; letter-spacing: var(--track); text-transform: uppercase; }
+/* Explore: what if and trace-back */
+#explore-pane { overflow: auto; min-height: 0; }
+.explore-head { padding: 14px 24px 4px; }
+.explore-head h2 { margin: 0; } .explore-head h3 { margin: 6px 0 0; font-size: 12px; color: var(--accent-ink); }
+.explore-head p { margin: 4px 0; } .explore-head .summary { font-weight: 600; }
+.explore-head select { padding: 3px 10px; }
+.badge-line { display: inline-block; padding: 2px 12px; border-radius: var(--pill); font-size: 12px; color: var(--accent-ink); background: var(--accent-soft); }
+.chain { height: 150px; position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.chain:empty { display: none; }
+.chain svg { width: 100%; height: 100%; display: block; }
+.chain-steps { padding: 6px 24px; font-size: 13px; max-height: 18vh; overflow: auto; position: sticky; top: 150px; z-index: 2; background: var(--bg); }
+.chain-steps:empty { display: none; }
+.chain-steps ol { margin: 4px 0; padding-left: 20px; }
+.chain-steps b.raises { color: var(--raises); } .chain-steps b.lowers { color: var(--lowers); }
+.explore-list { padding: 4px 24px 16px; }
+.explore-list summary { cursor: pointer; margin: 8px 0 4px; font-size: 12px; letter-spacing: var(--track); text-transform: uppercase; }
+ul.rows { list-style: none; margin: 0; padding: 0; }
+ul.rows .row { padding: 8px 12px; margin: 2px 0; border-radius: var(--radius); cursor: pointer; border-left: 3px solid transparent; }
+ul.rows .row:hover, ul.rows .row:focus { background: var(--raised); outline: none; }
+ul.rows .row[aria-current] { border-left-color: var(--accent); background: var(--accent-soft); }
+ul.rows .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.outcome { display: inline-block; padding: 0 10px; border-radius: var(--pill); font-size: 12px; font-weight: 600; white-space: nowrap; background: color-mix(in srgb, currentColor 12%, transparent); }
+.outcome.ok { color: var(--raises); } .outcome.bad { color: var(--bad); } .outcome.warn { color: var(--accent-ink); }
+.outcome.neutral { color: var(--user); } .outcome.none { color: var(--muted); background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.dir { font-weight: 600; white-space: nowrap; } .dir.up { color: var(--raises); } .dir.down { color: var(--lowers); } .dir.mixed { color: var(--accent-ink); }
+.loop { color: var(--accent-ink); }
+.verdict { font-size: 12px; } .verdict.ok { color: var(--raises); } .verdict.bad { color: var(--bad); } .verdict.neutral { color: var(--user); } .verdict.none { color: var(--muted); }
+.explore-head .recorded { color: var(--user); }
+.explore-head .notes summary { cursor: pointer; } .explore-head .notes p { margin: 2px 0; }
+ul.rows .chips { margin-top: 2px; } ul.rows .chips .outcome { font-weight: normal; }
+.badge.user { background: color-mix(in srgb, var(--user) 14%, transparent); color: var(--user); }
+.ai-added { display: inline-block; padding: 0 10px; border-radius: var(--pill); font-size: 11px; font-weight: 600; color: var(--ai); background: var(--ai-soft); white-space: nowrap; vertical-align: 1px; }
+.outcome.ai { color: var(--ai); }
+/* Phones: the page scrolls, so the graph gets a fixed height and the details flow below it. */
+@media (max-width: 720px) { #graph-pane { grid-template-rows: auto 320px auto auto; } #details, #explore-pane { overflow: visible; } }
+/* A newly selected node: the centre lands first, then its neighbours and links fade in outward, in order. */
+#graph svg.fresh .nb, #graph svg.fresh .edge, #graph svg.fresh .edge-sign, #graph svg.fresh .edge-label { animation: fade-in var(--dur-slow) var(--ease) backwards; animation-delay: calc(60ms + var(--i, 0) * 18ms); }
+#graph svg.fresh .centre { animation: fade-in var(--dur-fast) var(--ease); }
+:is(#graph, .chain) .pill { transition: fill var(--dur-quick) var(--ease), stroke var(--dur-quick) var(--ease); }
+:is(#graph, .chain) .nb:hover .pill { fill: var(--raised); }
+.pane-head p, .value-block { animation: fade-in var(--dur-fast) var(--ease); }

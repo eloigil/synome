@@ -12,6 +12,10 @@ const COLORS = {
   endocrine: 0x8fbf6a, lymphatic: 0x7bc4b8, urinary: 0xc9b34d, reproductive: 0xc77fb0, integumentary: 0xe8bfa0,
 };
 
+// Porcelain: each system colour is pulled this far towards off-white (0 = saturated, 1 = plain white).
+const PORCELAIN = 0.95;
+const porcelain = (c) => new THREE.Color(c).lerp(new THREE.Color(0xf8f7f4), PORCELAIN);
+
 export async function showBody(container, systemsList, base = '/models/male/', tintBox = null) {
   const atlas = await fetchOk(base + 'atlas.json').then((r) => r.json());
   // The male atlas has chunk URLs absolute to its original site (we take the file name); the female
@@ -19,25 +23,25 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   const chunkUrl = (u) => (u.startsWith('/') ? base + u.split('/').pop() : new URL(u, new URL(base, location.href)).pathname);
   const buffers = await Promise.all(atlas.chunks.map((c) => fetchOk(chunkUrl(c.url)).then((r) => r.arrayBuffer())));
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   container.append(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x15181d);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 2.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-  sun.position.set(1, 2, 3);
+  // Transparent canvas: the page's --bg shows through, so the model sits on the page with no visible viewport.
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b9bd, 2.4));
+  const sun = new THREE.DirectionalLight(0xfff6ea, 1.2);
+  sun.position.set(1.5, 2, 3);
   scene.add(sun);
 
   const materials = {};
-  for (const [system, color] of Object.entries(COLORS)) materials[system] = new THREE.MeshLambertMaterial({ color });
-  const fallback = new THREE.MeshLambertMaterial({ color: 0x999999 });
-  const highlight = new THREE.MeshLambertMaterial({ color: 0xffe14d, emissive: 0x806000 });
+  for (const [system, color] of Object.entries(COLORS)) materials[system] = new THREE.MeshLambertMaterial({ color: porcelain(color) });
+  const fallback = new THREE.MeshLambertMaterial({ color: porcelain(0x999999) });
+  const highlight = new THREE.MeshLambertMaterial({ color: 0xf6cf9c, emissive: 0xc77a1c, emissiveIntensity: 0.55 });
   // Drawn over everything, so a selected organ shows through the skin and muscles in front of it.
-  const xray = new THREE.MeshBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
+  const xray = new THREE.MeshBasicMaterial({ color: 0xf0a640, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false });
   // Parts linked to the user's abnormal results, active symptoms and conditions, and findings as of the slider's date.
-  const tint = new THREE.MeshLambertMaterial({ color: 0xff7a3c, emissive: 0x5a1a00 });
-  const tintXray = new THREE.MeshBasicMaterial({ color: 0xff7a3c, transparent: true, opacity: 0.16, depthTest: false, depthWrite: false });
+  const tint = new THREE.MeshLambertMaterial({ color: 0xf8e9dc, emissive: 0xe8a070, emissiveIntensity: 0.06 });
+  const tintXray = new THREE.MeshBasicMaterial({ color: 0xeba27a, transparent: true, opacity: 0.14, depthTest: false, depthWrite: false });
   const tinted = new Set();
   let tintOverlays = [];
   const restMaterial = (m) => (tinted.has(m) ? tint : materials[m.userData.part.system] ?? fallback);
@@ -105,7 +109,25 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       .then((part) => select(part.structure.id, 'body'), (err) => console.warn(err.message));
   });
 
-  let selected = [], overlays = [], request = 0;
+  let selected = [], overlays = [], request = 0, subtitle = () => {};
+  // Glide the camera to a new framing (ease-out), so the eye follows from the whole body to the organ. A newer
+  // flight or the user grabbing the model replaces it; with reduced motion it jumps.
+  let flight = 0;
+  renderer.domElement.addEventListener('pointerdown', () => { flight++; });
+  function flyTo(target, position) {
+    const id = ++flight, t0 = performance.now(), fromT = controls.target.clone(), fromP = camera.position.clone();
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500;
+    const step = (now) => {
+      if (id !== flight) return;
+      const k = ms ? Math.min(Math.max((now - t0) / ms, 0), 1) : 1, e = 1 - (1 - k) ** 3;
+      controls.target.lerpVectors(fromT, target, e);
+      camera.position.lerpVectors(fromP, position, e);
+      controls.update();
+      render();
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
   const clear = () => {
     for (const m of selected) m.material = restMaterial(m);
     for (const o of overlays) scene.remove(o);
@@ -124,6 +146,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   function paint(ids, frame) {
     clear();
     selected = [...new Set(ids)].map((i) => meshes.get(i)).filter(Boolean);
+    subtitle();
     if (!selected.length) return render();
     const focus = new THREE.Box3();
     for (const m of selected) {
@@ -134,6 +157,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       o.matrixAutoUpdate = false;
       o.matrix.copy(m.matrix);
       o.renderOrder = 10;
+      o.userData.of = m;
       scene.add(o);
       overlays.push(o);
       focus.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrix));
@@ -143,9 +167,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       const sphere = focus.getBoundingSphere(new THREE.Sphere());
       const dist = Math.max(sphere.radius, 0.04) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.8;
       const dir = camera.position.clone().sub(controls.target).normalize();
-      controls.target.copy(sphere.center);
-      camera.position.copy(sphere.center).addScaledVector(dir, dist);
-      controls.update();
+      flyTo(sphere.center, sphere.center.clone().addScaledVector(dir, dist));
     }
     render();
   }
@@ -161,10 +183,14 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     for (const t of items) for (const id of t.meshes) { const m = meshes.get(id); if (m) tinted.add(m); }
     for (const m of tinted) {
       if (!selected.includes(m)) m.material = tint;
+      // Skin wraps the whole body: an overlay on it would wash everything peach, so it is tinted on its surface only.
+      if (m.userData.part.system === 'integumentary') continue;
       const o = new THREE.Mesh(m.geometry, tintXray);
       o.matrixAutoUpdate = false;
       o.matrix.copy(m.matrix);
       o.renderOrder = 5;
+      o.userData.of = m;
+      o.visible = m.visible;
       scene.add(o);
       tintOverlays.push(o);
     }
@@ -186,6 +212,17 @@ export async function showBody(container, systemsList, base = '/models/male/', t
 
   // Show/hide by system, so inner parts can be reached (e.g. turn skin and muscles off).
   const counts = {}, toggles = new Map();
+  const rail = el('button', null, 'rail');
+  rail.type = 'button';
+  rail.setAttribute('aria-expanded', 'false');
+  rail.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/></svg><span>Systems</span>';
+  const setSystemsOpen = (o) => { systemsList.classList.toggle('open', o); rail.setAttribute('aria-expanded', String(o)); };
+  rail.addEventListener('click', () => setSystemsOpen(!systemsList.classList.contains('open')));
+  // The list is a popover: a click elsewhere or Escape closes it.
+  document.addEventListener('pointerdown', (e) => { if (!systemsList.contains(e.target)) setSystemsOpen(false); });
+  systemsList.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setSystemsOpen(false); rail.focus(); } });
+  const list = el('div', null, 'list');
+  systemsList.append(rail, list);
   for (const p of atlas.parts) counts[p.system] = (counts[p.system] ?? 0) + 1;
   for (const system of Object.keys(counts).sort()) {
     const label = el('label');
@@ -197,13 +234,21 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     toggle.dataset.system = system; // the demo intro shows / hides systems by name
     toggle.addEventListener('change', () => {
       for (const m of meshes.values()) if (m.userData.part.system === system) m.visible = toggle.checked;
+      // A hidden layer is fully gone: its see-through tint and selection overlays go with it.
+      for (const o of [...overlays, ...tintOverlays]) o.visible = o.userData.of.visible;
       render();
     });
     const swatch = el('span', null, 'swatch');
     swatch.style.background = '#' + (COLORS[system] ?? 0x999999).toString(16).padStart(6, '0');
     label.append(toggle, swatch, `${system} (${counts[system]})`);
-    systemsList.append(label);
+    list.append(label);
   }
+  // Heading: the current selection (or the systems still showing) under "Your body".
+  const head = el('div', null, 'heading'), sub = el('div', null, 'muted');
+  head.append(el('div', 'Your body', 'label'), sub);
+  container.append(head);
+  subtitle = () => { sub.textContent = selected[0]?.userData.part.name ?? 'Click an organ'; };
+  subtitle();
   applyTint();
   if (selection.id) show([selection.id], 'load');
 }

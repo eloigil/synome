@@ -11,356 +11,12 @@
   "three/addons/": "/vendor/three/examples/jsm/"
 } }
 </script>
-<style>
-  :root { color-scheme: dark; --bg: #0f1114; --panel: #1b1f25; --line: #2c323b; --text: #e6e8eb; --muted: #9aa3ad; --accent: #ffe14d; --raises: #5fd08a; --lowers: #ff8a7a; --bad: #ff6b5e; --user: #8fd0ff; --tint: #ff7a3c; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
-  body { display: grid; grid-template-rows: auto 1fr auto; }
-  header { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); }
-  .search { position: relative; flex: 0 1 300px; }
-  #search { width: 100%; font: inherit; padding: 5px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-  #search-results { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; max-height: 60vh; overflow: auto; box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
-  #search-results li { padding: 4px 10px; cursor: pointer; }
-  #search-results li[aria-selected=true], #search-results li:hover { background: var(--line); }
-  #note { flex-basis: 100%; font-size: 12px; }
-  header h1 { margin: 0; font-size: 18px; }
-  #who { color: var(--muted); }
-  #note { color: var(--accent); }
-  /* Three linked panes: body, graph/records/explore, chat (collapsible). */
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; min-height: 0; }
-  #chat-pane { width: 360px; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
-  #chat-pane.collapsed { width: auto; }
-  #chat-pane.collapsed .chat-head { flex-direction: column; } #chat-pane.collapsed .chat-head h2 { display: none; }
-  .chat-head { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
-  .chat-head h2 { margin: 0; font-size: 15px; flex: 1; }
-  .chat-body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
-  .chat-body[hidden] { display: none; }
-  .chat-notice { margin: 0; padding: 6px 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
-  .chat-log { overflow: auto; padding: 8px 12px; min-height: 0; }
-  .chat-starters { display: grid; gap: 6px; justify-items: start; }
-  .chat-starters .chip { text-align: left; }
-  .msg { margin: 8px 0; } .msg p { margin: 4px 0; } .msg ol, .msg ul { margin: 4px 0; padding-left: 20px; } .msg h4 { margin: 8px 0 2px; }
-  .msg.user { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-left: 24px; }
-  .msg .ref { color: var(--user); text-decoration-color: var(--user); }
-  .trail summary { cursor: pointer; color: var(--muted); } .trail ul { margin: 2px 0; padding-left: 18px; }
-  .chat-chart { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
-  .chat-foot { display: grid; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }
-  .chat-foot textarea { font: inherit; resize: vertical; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-  .chat-context { margin: 0; }
-  .chat-ack { background: var(--bg); border: 1px solid var(--accent); border-radius: 6px; padding: 8px 10px; }
-  .chat-ack[hidden] { display: none; } .chat-ack p { margin: 0 0 6px; }
-  .chat-nokey { padding: 8px 12px; overflow: auto; } .chat-nokey h3 { margin: 4px 0; font-size: 15px; } .chat-nokey ol { padding-left: 20px; }
-  .hyps { padding: 4px 16px 16px; border-top: 1px solid var(--line); }
-  .hyps h3 { margin: 10px 0 4px; font-size: 14px; }
-  .hyp { padding: 6px 0; border-bottom: 1px solid var(--line); } .hyp h4 { margin: 0; font-size: 14px; } .hyp p { margin: 2px 0; }
-  #view { position: relative; min-height: 0; overflow: hidden; }
-  #view canvas { display: block; }
-  #systems { position: absolute; top: 10px; left: 10px; display: grid; gap: 2px; padding: 8px 10px; background: rgb(27 31 37 / .85); border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
-  #systems label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
-  #systems > button { display: none; } #systems.narrow > button { display: block; }
-  #systems.narrow:not(.open) { padding: 4px; } #systems.narrow:not(.open) label { display: none; }
-  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-  #status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
-  #graph-pane { display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 42%); min-height: 0; }
-  #graph { min-height: 0; display: grid; }
-  #graph svg { width: 100%; height: 100%; }
-  /* A halo in the pane colour keeps labels readable where edges cross them. */
-  :is(#graph, .chain) text { fill: var(--text); font-size: 13px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
-  :is(#graph, .chain) .edge { stroke: #56606c; stroke-width: 1.2; }
-  :is(#graph, .chain) .edge-head { fill: #56606c; }
-  :is(#graph, .chain) .edge-label { fill: var(--muted); font-size: 12px; font-style: italic; }
-  /* Signed causal links: green solid "raises", red dashed "lowers" (colour, dash and word all differ). */
-  :is(#graph, .chain) .edge.raises { stroke: var(--raises); stroke-width: 1.8; }
-  :is(#graph, .chain) .edge.lowers { stroke: var(--lowers); stroke-width: 1.8; stroke-dasharray: 6 4; }
-  :is(#graph, .chain) .edge-head.raises { fill: var(--raises); }
-  :is(#graph, .chain) .edge-head.lowers { fill: var(--lowers); }
-  :is(#graph, .chain) .edge-label.raises { fill: var(--raises); font-style: normal; font-weight: 600; }
-  :is(#graph, .chain) .edge-label.lowers { fill: var(--lowers); font-style: normal; font-weight: 600; }
-  #legend .raises { color: var(--raises); font-weight: 600; }
-  #legend .lowers { color: var(--lowers); font-weight: 600; }
-  .badge { display: inline-block; vertical-align: 2px; margin-left: 4px; padding: 1px 6px; border-radius: 9px; font-size: 11px; font-weight: 600; color: #111; background: var(--accent); }
-  #details .description { margin: 4px 0 0; }
-  #details .how { color: var(--muted); font-size: 12px; margin: 0 0 3px; }
-  #details .loop { color: var(--accent); }
-  #details .range { color: var(--raises); font-weight: 600; }
-  #details .bands { margin: 0 0 2px; padding-left: 16px; }
-  :is(#graph, .chain) .nb, :is(#graph, .chain) .nb * { cursor: pointer; }
-  :is(#graph, .chain) .nb:hover text, :is(#graph, .chain) .nb:focus text { fill: var(--accent); }
-  :is(#graph, .chain) .nb:focus { outline: none; }
-  :is(#graph, .chain) .nb:focus circle { stroke: var(--accent); stroke-width: 3; }
-  :is(#graph, .chain) .more { fill: var(--panel); stroke: var(--muted); stroke-dasharray: 3 2; }
-  :is(#graph, .chain) .centre circle { stroke: var(--accent); stroke-width: 3; }
-  :is(#graph, .chain) .centre text { font-weight: 600; font-size: 15px; }
-  .hint { align-self: center; justify-self: center; padding: 16px; text-align: center; color: var(--muted); }
-  #legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 16px; font-size: 12px; border-top: 1px solid var(--line); }
-  #legend:empty { display: none; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
-  #details { padding: 10px 16px; overflow: auto; border-top: 1px solid var(--line); }
-  #details h2 { margin: 0 0 4px; font-size: 17px; }
-  #details h3 { margin: 12px 0 2px; font-size: 13px; color: var(--muted); font-weight: 600; }
-  #details ul { margin: 0; padding-left: 18px; }
-  button.link { background: none; border: 0; padding: 0; color: var(--text); font: inherit; font-weight: normal; text-align: left; text-decoration: underline; text-decoration-color: #56606c; cursor: pointer; }
-  button.link:hover { color: var(--accent); }
-  #open-console { margin-left: auto; background: var(--bg); color: var(--text); border: 1px solid var(--line); }
-  #console { width: min(1200px, 96vw); height: min(820px, 92vh); padding: 0; }
-  #console[open] { display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
-  #console .main { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); gap: 8px; padding: 14px 16px; min-height: 0; }
-  #console .top { display: flex; gap: 12px; align-items: center; }
-  #console .top h2 { margin: 0; font-size: 17px; white-space: nowrap; }
-  #console .top form { margin-left: auto; }
-  #console .top .close { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
-  #console textarea { font: 13px/1.4 ui-monospace, Menlo, monospace; min-height: 120px; resize: vertical; padding: 8px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
-  .examples { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { background: var(--bg); color: var(--text); border: 1px solid var(--line); font-weight: normal; font-size: 12px; padding: 3px 8px; }
-  .chip:hover { border-color: var(--accent); }
-  #console .results { overflow: auto; min-height: 0; border: 1px solid var(--line); border-radius: 4px; }
-  #console table { border-collapse: collapse; font-size: 13px; width: 100%; }
-  #console th, #console td { text-align: left; vertical-align: top; padding: 4px 8px; border-bottom: 1px solid var(--line); }
-  #console th { position: sticky; top: 0; background: var(--panel); }
-  #console .error { padding: 10px 12px; color: #ff9a8b; }
-  #console .error pre { margin: 0; white-space: pre-wrap; font: 13px/1.4 ui-monospace, Menlo, monospace; }
-  #console .schema { overflow: auto; padding: 14px 16px; border-left: 1px solid var(--line); font-size: 13px; }
-  #console .schema h3 { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
-  #console .schema ul { margin: 0 0 14px; padding-left: 16px; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 8px 0 0; }
-  dt { color: var(--muted); }
-  dd { margin: 0; }
-  .muted { color: var(--muted); }
-  .shared { color: var(--accent); }
-  footer { padding: 6px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-  footer a { color: inherit; }
-  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; width: min(380px, 92vw); }
-  dialog::backdrop { background: rgb(0 0 0 / .6); }
-  form { display: grid; gap: 12px; }
-  fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 16px; }
-  legend { margin-bottom: 4px; }
-  input[type=date], button { font: inherit; padding: 6px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-  button { background: var(--accent); color: #111; border: 0; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .6; cursor: wait; }
-  #form-error { color: #ff7a6b; min-height: 1.4em; margin: 0; }
-  /* time, tabs, records */
-  .time { display: flex; gap: 6px; align-items: center; }
-  .time input[type=range] { width: 160px; }
-  .time .later { color: var(--accent); font-size: 12px; }
-  button.secondary, .chip, button.icon { background: var(--bg); color: var(--text); border: 1px solid var(--line); font-weight: normal; }
-  #right { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
-  .tabs { display: flex; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--line); }
-  .tabs button { background: none; color: var(--muted); border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-weight: 600; }
-  .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
-  #records-pane { overflow: auto; padding: 10px 16px; min-height: 0; }
-  #records-pane[hidden], #graph-pane[hidden], #explore-pane[hidden] { display: none; }
-  /* Explore: what if and trace-back */
-  /* The pane scrolls as a whole; the selected path (chain and its steps) stays in view while the list scrolls. */
-  #explore-pane { overflow: auto; min-height: 0; }
-  .explore-head { padding: 10px 16px 4px; }
-  .explore-head h2 { margin: 0; font-size: 17px; } .explore-head h3 { margin: 6px 0 0; font-size: 15px; color: var(--accent); }
-  .explore-head p { margin: 4px 0; } .explore-head .summary { font-weight: 600; }
-  .explore-head select { font: inherit; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-  .badge-line { display: inline-block; padding: 2px 8px; border-radius: 9px; font-size: 12px; color: #111; background: var(--accent); }
-  .chain { height: 150px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; background: var(--panel); }
-  .chain:empty { display: none; }
-  .chain svg { width: 100%; height: 100%; display: block; }
-  .chain-steps { padding: 6px 16px; font-size: 13px; max-height: 18vh; overflow: auto; position: sticky; top: 150px; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .chain-steps:empty { display: none; }
-  .chain-steps ol { margin: 4px 0; padding-left: 20px; }
-  .chain-steps b.raises { color: var(--raises); } .chain-steps b.lowers { color: var(--lowers); }
-  .explore-list { padding: 4px 16px 16px; }
-  .explore-list summary { cursor: pointer; font-weight: 600; margin: 8px 0 4px; }
-  ul.rows { list-style: none; margin: 0; padding: 0; }
-  ul.rows .row { padding: 6px 8px; border-bottom: 1px solid var(--line); cursor: pointer; border-left: 3px solid transparent; }
-  ul.rows .row:hover, ul.rows .row:focus { background: var(--bg); outline: none; }
-  ul.rows .row[aria-current] { border-left-color: var(--accent); background: var(--bg); }
-  ul.rows .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .outcome { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
-  .outcome.ok { color: var(--raises); } .outcome.bad { color: var(--bad); } .outcome.warn { color: var(--accent); }
-  .outcome.neutral { color: var(--user); } .outcome.none { color: var(--muted); border-style: dashed; }
-  .dir { font-weight: 600; white-space: nowrap; } .dir.up { color: var(--raises); } .dir.down { color: var(--lowers); } .dir.mixed { color: var(--accent); }
-  .loop { color: var(--accent); }
-  .verdict { font-size: 12px; } .verdict.ok { color: var(--raises); } .verdict.bad { color: var(--bad); } .verdict.neutral { color: var(--user); } .verdict.none { color: var(--muted); }
-  .explore-actions { margin: 6px 0 2px; }
-  .explore-head .recorded { color: var(--user); }
-  .explore-head .notes summary { cursor: pointer; } .explore-head .notes p { margin: 2px 0; }
-  ul.rows .chips { margin-top: 2px; } ul.rows .chips .outcome { font-weight: normal; }
-  .toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
-  table.list { border-collapse: collapse; width: 100%; font-size: 13px; }
-  table.list th, table.list td { text-align: left; vertical-align: top; padding: 3px 6px; border-bottom: 1px solid var(--line); }
-  table.list th { color: var(--muted); font-weight: 600; }
-  table.list tr.later { opacity: .5; }
-  #records-pane h3 { margin: 14px 0 4px; font-size: 14px; }
-  .actions { white-space: nowrap; }
-  .actions a { color: var(--text); }
-  .doc-text { white-space: pre-wrap; margin: 4px 0; }
-  .status { font-weight: 600; }
-  .status.low, .status.high, .bad b, .bad { color: var(--bad); }
-  .status.normal, .ok b { color: var(--raises); }
-  .status.unknown { color: var(--muted); }
-  .badge.user { background: var(--user); }
-  .err { color: var(--bad); }
-  .warn { color: var(--accent); }
-  .small { font-size: 12px; }
-  dialog.confirm { width: min(1240px, 97vw); max-height: 92vh; padding: 0; }
-  dialog.confirm[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
-  .confirm-head { padding: 14px 18px 0; } .confirm-head h2 { margin: 0; font-size: 17px; } .confirm-head p { margin: 4px 0 0; }
-  .adders { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 18px; }
-  .confirm-body { overflow: auto; padding: 0 18px; min-height: 120px; }
-  .confirm-body h3 { margin: 10px 0 4px; font-size: 14px; }
-  .confirm-foot { display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 10px 18px; border-top: 1px solid var(--line); }
-  .confirm-foot span { margin-right: auto; }
-  table.rows { border-collapse: collapse; width: 100%; font-size: 13px; }
-  table.rows th { text-align: left; color: var(--muted); font-weight: 600; padding: 2px 4px; white-space: nowrap; }
-  table.rows td { padding: 3px 4px; vertical-align: top; }
-  table.rows tr.msg td { padding: 0 4px 8px 28px; font-size: 12px; border-bottom: 1px solid var(--line); }
-  table.rows tr.msg td > * { display: block; }
-  table.rows tr.abnormal td:first-child { box-shadow: inset 3px 0 var(--bad); }
-  table.rows tr.has-error td:first-child { box-shadow: inset 3px 0 var(--bad); }
-  table.rows input, table.rows select, table.rows textarea, #doc-dialog input, #doc-dialog select, #doc-dialog textarea, #profile-dialog input[type=text] {
-    font: inherit; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); max-width: 100%; }
-  table.rows textarea { width: 220px; }
-  table.rows details textarea { display: block; margin-top: 4px; }
-  table.rows input[aria-invalid=true] { border-color: var(--bad); }
-  .out { min-width: 130px; } .out.bad { color: var(--bad); }
-  .implausible { color: #fff; background: #a3261b; padding: 2px 6px; border-radius: 3px; display: inline-block; }
-  dialog.ask .buttons, .dialog-buttons { display: flex; gap: 8px; justify-content: flex-end; }
-  #doc-dialog, #profile-dialog { width: min(520px, 94vw); }
-  #doc-dialog textarea { width: 100%; min-height: 90px; }
-  #tint { position: absolute; left: 10px; bottom: 10px; max-width: 60%; padding: 6px 10px; background: rgb(27 31 37 / .85); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
-  #tint .swatch { background: var(--tint); }
-  #flash { flex-basis: 100%; margin: 0; padding: 4px 10px; border-radius: 4px; background: rgb(95 208 138 / .15); color: var(--text); font-size: 13px; }
-  fieldset.next { display: grid; gap: 4px; }
-  /* Knowledge added by AI on demand (grow.js): distinct from the seed's "AI-drafted" badge and from "Your data". */
-  .ai-added { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 600; color: #0d2b25; background: #7ee0c3; white-space: nowrap; vertical-align: 1px; }
-  #legend .ai-legend { color: #7ee0c3; }
-  :is(#graph, .chain) circle.ai-node { stroke: #7ee0c3; stroke-width: 3; stroke-dasharray: 2 2; }
-  :is(#graph, .chain) .edge.ai-link { stroke-dasharray: 2 3; }
-  .grow-controls { margin: 4px 0; } .grow-controls p { margin: 2px 0 0; } .grow-controls input[type=text] { font: inherit; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: min(320px, 100%); margin: 0 6px 4px 0; }
-  #details details.expand { margin: 10px 0 2px; } #details details.expand summary { cursor: pointer; font-weight: 600; }
-  dialog.grow-run { width: min(640px, 94vw); max-height: 88vh; overflow: auto; } dialog.grow-run h2 { margin: 0 0 6px; font-size: 17px; } dialog.grow-run h3 { margin: 12px 0 2px; font-size: 14px; }
-  dialog.grow-run ul { margin: 0; padding-left: 18px; } dialog.grow-run li { margin: 4px 0; } dialog.grow-run .how { color: var(--muted); font-size: 12px; }
-  dialog.grow-run a, #details a, .hyps a { color: var(--user); }
-  .ai-badge { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 600; color: #111; background: #c9a0ff; white-space: nowrap; }
-  .chat-obs { border: 1px solid #c9a0ff; border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
-  .msg.ai-observed { border-left: 3px solid #c9a0ff; padding-left: 8px; }
-  .outcome.ai { color: #c9a0ff; }
-  .obs-list { margin: 2px 0 0; padding-left: 16px; font-size: 12px; } .obs-list li { margin: 2px 0; }
-  .confirm-split.wide { grid-template-columns: minmax(0, 1fr) minmax(320px, 38%); }
-  .confirm-side img { max-width: 100%; display: block; }
-  .confirm-side pre { max-height: 62vh; overflow: auto; font: 12px/1.4 ui-monospace, Menlo, monospace; border: 1px solid var(--line); padding: 6px; }
-  .confirm-side object { width: 100%; height: 62vh; display: block; border: 1px solid var(--line); }
-  dialog.reading { width: min(420px, 92vw); }
-  .flag { font-size: 11px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); white-space: nowrap; }
-  .confirm-split { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; min-height: 0; overflow: hidden; }
-  .confirm-split .confirm-body { overflow: auto; }
-  .confirm-side { overflow: auto; padding: 0 18px 0 0; font-size: 13px; } .confirm-side h3 { margin: 10px 0 4px; font-size: 14px; }
-  #plan ul { margin: 4px 0; padding-left: 18px; }
-  /* Body | Dashboards switch; the Body view stays in the page (hidden), so the 3D model is never reloaded. */
-  .views { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-  .views button { background: var(--bg); color: var(--muted); border: 0; border-radius: 0; font-weight: 600; padding: 5px 12px; }
-  .views button[aria-selected=true] { background: var(--accent); color: #111; }
-  main[hidden], #dashboards[hidden] { display: none; }
-  /* Dashboards */
-  #dashboards { overflow: auto; min-height: 0; padding: 0 20px 24px; }
-  .dash-head { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
-  .dash-head h2 { margin: 0; font-size: 17px; }
-  .dash-head input[type=search] { font: inherit; padding: 5px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 260px; max-width: 100%; }
-  .dash-head .picked { margin: 0; flex-basis: 100%; font-size: 13px; }
-  .dash-head .picked:empty { display: none; }
-  .dash-section h3 { margin: 18px 0 6px; font-size: 15px; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; }
-  .card .panel-name { margin: 0 0 2px; font-size: 12px; color: var(--muted); }
-  .dash-body.loading { opacity: .6; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
-  .card-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
-  .card-head h4 { margin: 0; font-size: 15px; }
-  .card-head h4 input { font: inherit; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-  .card-head .tools { margin-left: auto; display: flex; gap: 4px; }
-  .card h5 { margin: 8px 0 0; font-size: 13px; font-weight: 600; }
-  .card p { margin: 2px 0; }
-  .chip.on { border-color: var(--accent); color: var(--accent); }
-  .chip.icon { min-width: 28px; }
-  .chip:disabled { opacity: .35; cursor: default; }
-  details.alt summary, details.life summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-  details.life summary { font-size: 13px; color: var(--text); font-weight: 600; margin: 6px 0 2px; }
-  details.alt table { margin-top: 4px; }
-  .empty-state { max-width: 560px; margin: 40px auto; text-align: center; }
-  .empty { padding: 18px 0; text-align: center; }
-  .chart-box { position: relative; min-width: 0; }
-  .chart { display: block; overflow: visible; }
-  .chart .grid { stroke: var(--line); stroke-width: 1; }
-  .chart .axis { stroke: #56606c; stroke-width: 1; }
-  .chart .tick { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .chart .tick.strong { fill: var(--text); }
-  .chart .unit { fill: var(--muted); font-size: 12px; }
-  .chart .row-label { fill: var(--text); font-size: 12px; }
-  .chart .band { fill: var(--raises); fill-opacity: .14; }
-  .chart .band.report { fill-opacity: .1; }
-  .chart .band-edge.ai { stroke: #7ee0c3; stroke-opacity: 1; stroke-dasharray: 2 2; stroke-width: 1.5; }
-  .key.band.ai { border-top: 1.5px dotted #7ee0c3; border-bottom: 1.5px dotted #7ee0c3; }
-  .chart .band-edge { stroke: var(--raises); stroke-opacity: .45; stroke-width: 1; }
-  .chart .band-edge.report { stroke-opacity: .9; stroke-dasharray: 5 3; stroke-width: 1.5; }
-  .chart .note-plate { fill: var(--panel); fill-opacity: .9; }
-  .chart .band-note { fill: var(--text); font-size: 11px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
-  .chart .series { fill: none; stroke: #8a96a3; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-  .chart .asof { stroke: var(--accent); stroke-width: 1.5; }
-  .chart .hit { fill: transparent; }
-  .chart .pt { stroke: var(--panel); stroke-width: 2; paint-order: stroke; }
-  .chart .pt.normal { fill: #3987e5; }
-  .chart .pt.low, .chart .pt.high { fill: #d95926; }
-  .chart .pt.unknown { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
-  .chart .point, .chart .item { cursor: pointer; outline: none; }
-  .chart .point:focus .pt, .chart .point:hover .pt, .chart .item:focus .bar, .chart .item:hover .bar, .chart .item:focus .tick-mark { stroke: var(--accent); stroke-width: 2.5; }
-  .chart .later { opacity: .35; }
-  .chart .bar { fill: #9085e9; }
-  .chart .med .bar { fill: #3987e5; }
-  .chart .tick-mark { stroke: var(--text); stroke-width: 2; }
-  .chart .time-strip { fill: transparent; cursor: ew-resize; }
-  .chart-tip { position: absolute; z-index: 4; pointer-events: none; max-width: 280px; padding: 6px 9px; background: #0b0d10; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; box-shadow: 0 6px 18px rgb(0 0 0 / .5); }
-  .chart-tip b { font-size: 13px; }
-  .chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin: 0 0 6px; }
-  .chart-legend .item { white-space: nowrap; }
-  .key { display: inline-block; width: 11px; height: 11px; margin: 0 5px 0 0; vertical-align: -1px; }
-  .key.normal { border-radius: 50%; background: #3987e5; }
-  .key.high { background: #d95926; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-  .key.low { background: #d95926; clip-path: polygon(0 0, 100% 0, 50% 100%); }
-  .key.unknown { border-radius: 50%; border: 1.5px solid var(--muted); }
-  .key.band { width: 18px; background: rgb(95 208 138 / .25); border-top: 1px solid rgb(95 208 138 / .6); border-bottom: 1px solid rgb(95 208 138 / .6); }
-  .key.band.report { background: rgb(95 208 138 / .12); border-top: 1.5px dashed rgb(95 208 138 / .9); border-bottom: 1.5px dashed rgb(95 208 138 / .9); }
-  .key.overlay { width: 18px; height: 12px; }
-  .key.o0 { background: rgb(57 135 229 / .35); }
-  .key.o1 { background: repeating-linear-gradient(45deg, rgb(201 133 0 / .8) 0 2px, rgb(201 133 0 / .12) 2px 5px); }
-  .key.o2 { background: repeating-linear-gradient(135deg, rgb(213 81 129 / .8) 0 2px, rgb(213 81 129 / .12) 2px 5px); }
-  .key.asof { width: 2px; height: 14px; background: var(--accent); }
-  dialog.builder { width: min(560px, 94vw); }
-  dialog.builder input:not([type=checkbox]) { font: inherit; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--text); max-width: 100%; }
-  dialog.builder fieldset { display: grid; gap: 4px; }
-  dialog.builder input[type=search], dialog.builder input[name=title] { width: 100%; }
-  dialog.builder .chosen { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
-  dialog.builder .hits { list-style: none; margin: 2px 0 0; padding: 0; max-height: 180px; overflow: auto; }
-  dialog.builder .hits li { padding: 2px 0; }
-  /* First run: three choices. Demo patients: a banner that always says the data is synthetic, and a floating intro. */
-  #first-run { width: min(560px, 94vw); }
-  #first-run h2 { margin: 0; } #first-run h3 { margin: 0; font-size: 15px; }
-  .demo-choices { display: grid; gap: 8px; margin: 12px 0 16px; }
-  .demo-choices button { text-align: left; display: grid; gap: 2px; padding: 8px 12px; }
-  .demo-choices button span { font-weight: normal; font-size: 12px; }
-  #profile-form { border-top: 1px solid var(--line); padding-top: 14px; }
-  #demo-banner { flex-basis: 100%; order: -1; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: -8px -16px 0; padding: 5px 16px; background: #3a3112; border-bottom: 1px solid var(--accent); color: var(--text); font-size: 13px; }
-  #demo-banner[hidden] { display: none; }
-  #demo-banner b { color: var(--accent); }
-  #demo-banner button { padding: 2px 10px; font-size: 12px; }
-  #demo-intro { font-size: 13px; position: fixed; left: 16px; bottom: 44px; top: auto; margin: 0; width: min(440px, calc(100vw - 32px)); max-height: 72vh; overflow: auto; z-index: 20; padding: 14px 18px; box-shadow: 0 10px 30px rgb(0 0 0 / .5); border-color: var(--accent); }
-  #demo-intro h2 { margin: 0 32px 4px 0; font-size: 16px; }
-  #demo-intro p { margin: 4px 0; }
-  #demo-intro ol { margin: 8px 0 4px; padding-left: 22px; display: grid; gap: 6px; }
-  #demo-intro ol button { text-align: left; font-weight: normal; padding: 3px 8px; font-size: 13px; }
-  #demo-intro .close { position: absolute; top: 8px; right: 10px; }
-  /* Below 1280 px the intro sits on the right, so the body stays in view. */
-  @media (max-width: 1279px) { #demo-intro { left: auto; right: 16px; } }
-  #demo-switch { width: min(520px, 94vw); }
-  #demo-switch .buttons { display: grid; gap: 8px; margin: 10px 0; }
-  code { font: 12px ui-monospace, Menlo, monospace; background: var(--bg); padding: 1px 4px; border-radius: 3px; }
-  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr) auto; } #chat-pane { width: 320px; } }
-  @media (max-width: 720px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr auto; } #chat-pane { width: auto; max-height: 60vh; border-left: 0; border-top: 1px solid var(--line); } #right { border-left: 0; border-top: 1px solid var(--line); } #console[open] { grid-template-columns: 1fr; } #console .schema { display: none; } }
-</style>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/shell.css">
+<link rel="stylesheet" href="/css/body.css">
+<link rel="stylesheet" href="/css/graph.css">
+<link rel="stylesheet" href="/css/panels.css">
+<link rel="stylesheet" href="/css/dash.css">
 </head>
 <body>
 <header>
@@ -371,19 +27,12 @@
     <button type="button" role="tab" id="view-dash" aria-controls="dashboards" aria-selected="false">Dashboards</button>
   </div>
   <span id="who"></span>
-  <button id="edit-profile" class="secondary" type="button" hidden>Change profile</button>
+  <button id="edit-profile" class="icon" type="button" hidden aria-label="Change profile" title="Change profile"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg></button>
   <div class="search">
-    <input id="search" type="search" placeholder="Search, e.g. stomach, ALT, omeprazole" aria-label="Search the graph by name" autocomplete="off"
+    <input id="search" type="search" placeholder="Search, e.g. stomach, ALT, omeprazole" aria-keyshortcuts="/" title="Press / to search" aria-label="Search the graph by name" autocomplete="off"
       role="combobox" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list" maxlength="200" disabled>
     <ul id="search-results" role="listbox" hidden></ul>
   </div>
-  <div class="time" id="time" hidden>
-    <label for="asof-date">As of</label>
-    <input id="asof-range" type="range" min="0" max="0" value="0" step="1" aria-label="As of date">
-    <input id="asof-date" type="date" required>
-    <button id="asof-today" class="secondary" type="button">Today</button>
-  </div>
-  <button id="open-console" type="button" hidden>Query console</button>
   <p id="flash" role="status" aria-live="polite" hidden></p>
   <span id="note" hidden>Female body: skin, breasts, organs, brain, spine, sacrum and leg bones are female; the rest of the skeleton (including the hip bones), most muscles, some vessels and a few organs are a shared (male-derived) model fitted to her shape.</span>
 </header>
@@ -403,14 +52,26 @@
     <section id="records-pane" role="tabpanel" aria-labelledby="tab-records" hidden></section>
     <section id="explore-pane" role="tabpanel" aria-labelledby="tab-explore" hidden></section>
   </div>
-  <aside id="chat-pane" aria-label="Chat"></aside>
 </main>
 <section id="dashboards" role="tabpanel" aria-labelledby="view-dash" hidden></section>
+<aside id="chat-pane" aria-label="Chat"></aside>
+<div id="bar">
+  <button id="open-console" type="button" class="link" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M4 6l6 6-6 6M12 19h8"/></svg> Query console</button>
+  <div class="time" id="time" hidden>
+    <label for="asof-date">As of</label>
+    <input id="asof-range" type="range" min="0" max="0" value="0" step="1" aria-label="As of date">
+    <input id="asof-date" type="date" required>
+    <button id="asof-today" class="secondary" type="button">Today</button>
+  </div>
+</div>
 <footer>
-  The biology in this app is AI-drafted and unverified. Nothing here is medical advice.
-  3D anatomy: BodyParts3D © The Database Center for Life Science, <a href="/models/male/ATTRIBUTION.md">CC BY 4.0</a>,
-  adapted files from <a href="https://github.com/ashemag/human-atlas">ashemag/human-atlas</a>.
-  Female body: HuBMAP Human Reference Atlas 3D reference objects, <a href="/models/female/ATTRIBUTION.md">CC BY 4.0</a>.
+  <span>AI-drafted biology · Unverified · Not medical advice</span>
+  <details id="credits"><summary>Credits</summary>
+    <p>3D anatomy: BodyParts3D © The Database Center for Life Science, <a href="/models/male/ATTRIBUTION.md">CC BY 4.0</a>,
+    adapted files from <a href="https://github.com/ashemag/human-atlas">ashemag/human-atlas</a>.
+    Female body: HuBMAP Human Reference Atlas 3D reference objects, <a href="/models/female/ATTRIBUTION.md">CC BY 4.0</a>.</p>
+  </details>
+  <span>AI features send content to Anthropic</span>
 </footer>
 
 <dialog id="first-run" aria-labelledby="first-run-title">

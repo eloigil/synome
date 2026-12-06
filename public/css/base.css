@@ -1,0 +1,76 @@
+/* Design tokens: soft light "porcelain" theme. Fills use --accent; text on the page background uses --accent-ink. */
+:root {
+  color-scheme: light;
+  --bg: #e9eaec; --panel: #f0f1f2; --raised: #f4f5f6; --line: #d5d7db;
+  --text: #1b1c1f; --muted: #5c6067;
+  --accent: #f6cf9c; --accent-soft: #fbe6c8; --accent-ink: #8f5410;
+  --raises: #1f6e43; --lowers: #a83726; --bad: #a83726; --bad-soft: #f5d6d6;
+  --user: #2a66a8; --tint: #f0b46e; --ai: #1a6b59; --ai-soft: #cdeee5; --ai-obs: #6d45b8;
+  --shadow-raised: 5px 5px 14px rgb(0 0 0 / .09), -5px -5px 14px rgb(255 255 255 / .85);
+  --shadow-inset: inset 2px 2px 5px rgb(0 0 0 / .08), inset -2px -2px 5px rgb(255 255 255 / .8);
+  --shadow-pop: 0 14px 40px rgb(0 0 0 / .16);
+  --radius: 14px; --pill: 999px;
+  --font: "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+  --track: .22em; --track-tight: .12em;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --dur-quick: 150ms; --dur-fast: 250ms; --dur-slow: 400ms;
+  /* What an entrance moves through; reduced motion zeroes the movement and keeps the fade. */
+  --m-dist: 6px; --m-scale: .97; --m-blur: 2px;
+}
+/* Uppercase tracked label: section titles, nav, buttons. */
+/* Two label voices: wide tracking for titles, tighter for controls and table/definition labels (often long). */
+.label, h2, h3 { text-transform: uppercase; letter-spacing: var(--track); font-weight: 500; text-wrap: balance; }
+button, .chip, th, dt, legend { text-transform: uppercase; letter-spacing: var(--track-tight); font-weight: 500; }
+h2 { font-size: 15px; } h3 { font-size: 11px; color: var(--muted); }
+th, dt, legend { font-size: 11px; }
+:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font); }
+button.link { background: none; box-shadow: none; border-radius: 0; font-size: inherit; border: 0; padding: 0; color: var(--text); font: inherit; font-weight: normal; text-align: left; text-decoration: underline; text-decoration-color: var(--line); text-transform: none; letter-spacing: 0; cursor: pointer; }
+button.link:hover { color: var(--accent-ink); }
+.chip { font-size: 11px; padding: 5px 12px; }
+.chip:hover, button.secondary:hover { background: var(--accent-soft); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 20px; margin: 10px 0 0; align-items: baseline; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+.muted { color: var(--muted); }
+.shared { color: var(--accent-ink); }
+dialog { background: var(--panel); color: var(--text); border: 0; border-radius: var(--radius); box-shadow: var(--shadow-pop); padding: 24px 28px; width: min(380px, 92vw); }
+dialog::backdrop { background: rgb(60 62 68 / .35); }
+form { display: grid; gap: 12px; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 16px; }
+legend { margin-bottom: 4px; }
+input, select, textarea { font: inherit; padding: 6px 12px; border-radius: 10px; border: 0; background: var(--bg); color: var(--text); box-shadow: var(--shadow-inset); }
+input[type=radio], input[type=checkbox], input[type=range], input[type=file] { box-shadow: none; padding: 0; accent-color: var(--accent-ink); }
+button { font: inherit; font-size: 11px; padding: 8px 18px; border: 0; border-radius: var(--pill); background: var(--accent); color: var(--text); box-shadow: var(--shadow-raised); cursor: pointer; }
+button:active { box-shadow: var(--shadow-inset); }
+button:disabled { opacity: .6; cursor: wait; }
+#form-error { color: var(--bad); min-height: 1.4em; margin: 0; }
+button.secondary, .chip, button.icon { background: var(--raised); color: var(--text); }
+.err { color: var(--bad); }
+.warn { color: var(--accent-ink); }
+.small { font-size: 12px; }
+fieldset.next { display: grid; gap: 4px; }
+code { font: 12px ui-monospace, Menlo, monospace; background: var(--bg); padding: 1px 4px; border-radius: 3px; }
+/* Browser surfaces, themed from the palette. */
+::selection { background: var(--accent); color: var(--text); }
+html { scrollbar-width: thin; scrollbar-color: var(--line) transparent; caret-color: var(--accent-ink); font-variant-numeric: lining-nums; }
+::placeholder { color: var(--muted); opacity: 1; }
+a, button.link { text-underline-offset: 3px; text-decoration-thickness: 1px; }
+table, .big, time, input[type=date] { font-variant-numeric: tabular-nums lining-nums; }
+/* One motion voice: quick ease-out on the properties that change. */
+button, .chip, input, select, textarea, ul.rows .row { transition: background-color var(--dur-quick) var(--ease), box-shadow var(--dur-quick) var(--ease), color var(--dur-quick) var(--ease), border-color var(--dur-quick) var(--ease), transform var(--dur-quick) var(--ease); }
+button:not(.link, :disabled):active { transform: scale(.97); }
+button:not(.link, :disabled):hover { box-shadow: 7px 7px 18px rgb(0 0 0 / .12), -6px -6px 16px rgb(255 255 255 / .95); }
+/* Entrances: a surface arrives from where it was opened (set transform-origin on the element). */
+@keyframes arrive { from { opacity: 0; transform: translateY(var(--m-dist)) scale(var(--m-scale)); filter: blur(var(--m-blur)); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes waiting { 50% { opacity: .45; } }
+/* Dialogs scale up from 96% and leave faster than they arrive. */
+dialog { opacity: 0; transform: scale(var(--m-scale)); transition: opacity var(--dur-quick) var(--ease), transform var(--dur-quick) var(--ease), overlay var(--dur-quick) allow-discrete, display var(--dur-quick) allow-discrete; }
+dialog[open] { opacity: 1; transform: none; transition-duration: var(--dur-fast); }
+@starting-style { dialog[open] { opacity: 0; transform: scale(var(--m-scale)); } }
+dialog::backdrop { opacity: 0; transition: opacity var(--dur-quick), overlay var(--dur-quick) allow-discrete, display var(--dur-quick) allow-discrete; }
+dialog[open]::backdrop { opacity: 1; transition-duration: var(--dur-fast); }
+@starting-style { dialog[open]::backdrop { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :root { --m-dist: 0px; --m-scale: 1; --m-blur: 0px; } #status { animation: none !important; } }

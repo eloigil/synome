@@ -288,13 +288,8 @@ try {
   $('who').textContent = `${me.sex}, born ${me.birthDate}`;
   $('note').hidden = me.sex !== 'female';
   showGraph($('graph'), $('legend'), $('details'));
-  // The systems list folds into a "Systems" toggle when the 3D pane is narrow (it would cover the body).
-  const systems = $('systems'), fold = el('button', 'Systems', 'chip');
-  fold.type = 'button';
-  fold.setAttribute('aria-expanded', 'false');
-  fold.addEventListener('click', () => { const o = systems.classList.toggle('open'); fold.setAttribute('aria-expanded', String(o)); });
-  systems.prepend(fold);
-  new ResizeObserver(() => systems.classList.toggle('narrow', $('view').clientWidth < 380)).observe($('view'));
+  // "/" jumps to the search box from anywhere outside a text field.
+  addEventListener('keydown', (e) => { if (e.key === '/' && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); $('search').focus(); } });
   const showTab = setupTabs();
   setupRecords($('records-pane'), { showTab, docDialog: $('doc-dialog') });
   setupTime(me.birthDate);
