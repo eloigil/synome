@@ -25,15 +25,25 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:
 /* bottom bar: console link left, timeline centred, room for the chat launcher right */
 #bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 10px 32px; padding-right: 190px; }
 #open-console { justify-self: start; display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: var(--track); text-decoration: none; }
-.time { grid-column: 2; display: flex; gap: 12px; align-items: center; font-size: 11px; color: var(--muted); }
-.time label { text-transform: uppercase; letter-spacing: var(--track); }
-.time input[type=range] { width: min(360px, 30vw); height: 16px; appearance: none; background: none; }
-.time input[type=range]::-webkit-slider-runnable-track { height: 1px; background: var(--muted); }
-.time input[type=range]::-moz-range-track { height: 1px; background: var(--muted); }
-.time input[type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--accent); border: 0; box-shadow: var(--shadow-raised); }
-.time input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 0; box-shadow: var(--shadow-raised); }
-.time input[type=date] { font-size: 12px; padding: 3px 10px; }
-.time button { padding: 4px 12px; font-size: 11px; }
+.time { grid-column: 2; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 10px; width: min(640px, 46vw); font-size: 11px; color: var(--muted); }
+.time > label { grid-column: 1 / -1; justify-self: center; margin-top: 4px; text-transform: uppercase; letter-spacing: var(--track); }
+#asof-date { position: absolute; left: 50%; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+#asof-prev, #asof-next { display: grid; place-items: center; width: 24px; height: 17px; padding: 0 0 3px; font-size: 20px; line-height: 1; color: var(--text); text-decoration: none; transition: opacity var(--dur-quick) var(--ease); }
+#asof-prev:disabled, #asof-next:disabled { opacity: .25; }
+/* a window onto the strip of stops, fading out at both ends */
+#asof-view { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; mask-image: linear-gradient(90deg, #0000, #000 14%, #000 86%, #0000); -webkit-mask-image: linear-gradient(90deg, #0000, #000 14%, #000 86%, #0000); }
+/* the strip: every stop is --stop wide, date above and dot on the line; it slides so stop --at is centred */
+#asof-stops { --stop: 132px; position: relative; display: flex; width: max-content; margin: 0; padding: 4px calc(50% - var(--stop) / 2) 0; list-style: none; }
+#asof-stops li::before { content: ""; position: absolute; left: 0; right: 0; bottom: 8px; height: 1px; background: var(--muted); opacity: .6; }
+#asof-stops li { position: relative; width: var(--stop); display: flex; justify-content: center; }
+#asof-stops button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; background: none; box-shadow: none; border-radius: 10px; color: var(--muted); font-size: 11px; letter-spacing: var(--track-tight); white-space: nowrap; transform: none; transition: color var(--dur-fast) var(--ease); }
+#asof-stops button:hover, #asof-stops button[aria-current] { color: var(--text); }
+#asof-stops span { padding: 5px 12px; border-radius: 10px; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+#asof-stops button[aria-current] span { background: var(--accent-soft); box-shadow: var(--shadow-raised); font-weight: 600; }
+#asof-stops button::after { content: ""; width: 9px; height: 9px; margin: 3px 0; border-radius: 50%; background: var(--raised); border: 1px solid var(--muted); transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+#asof-stops button:hover::after { transform: scale(1.25); }
+#asof-stops button[aria-current]::after { transform: scale(1.45); background: var(--accent); border-color: var(--text); }
+#asof-view::-webkit-scrollbar { display: none; }
 .time .later { color: var(--accent-ink); font-size: 12px; }
 footer { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 0 32px 12px; color: var(--muted); font-size: 11px; letter-spacing: .02em; }
 footer a { color: inherit; }
@@ -59,7 +69,7 @@ footer a { color: inherit; }
 #demo-switch { width: min(520px, 94vw); }
 #demo-switch .buttons { display: grid; gap: 8px; margin: 10px 0; }
 @media (max-width: 1100px) { #bar { padding-right: 32px; } }
-@media (max-width: 720px) { header, main, #bar, footer { padding-left: 16px; padding-right: 16px; } html, body { height: auto; min-height: 100%; } main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 58vh auto; } footer { padding-bottom: 68px; } #bar { grid-template-columns: 1fr; justify-items: center; } .time { grid-column: 1; flex-wrap: wrap; justify-content: center; } footer { flex-wrap: wrap; } }
+@media (max-width: 720px) { header, main, #bar, footer { padding-left: 16px; padding-right: 16px; } html, body { height: auto; min-height: 100%; } main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 58vh auto; } footer { padding-bottom: 68px; } #bar { grid-template-columns: 1fr; justify-items: center; } .time { grid-column: 1; width: 100%; } footer { flex-wrap: wrap; } }
 /* Motion: views cross-fade; inner panes, the search list and notices arrive from their trigger. */
 main:not([hidden]), #dashboards:not([hidden]) { animation: fade-in var(--dur-fast) var(--ease); }
 #right > [role=tabpanel]:not([hidden]) { animation: arrive var(--dur-fast) var(--ease); }

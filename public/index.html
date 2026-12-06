@@ -57,11 +57,12 @@
 <aside id="chat-pane" aria-label="Chat"></aside>
 <div id="bar">
   <button id="open-console" type="button" class="link" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M4 6l6 6-6 6M12 19h8"/></svg> Query console</button>
-  <div class="time" id="time" hidden>
-    <label for="asof-date">As of</label>
-    <input id="asof-range" type="range" min="0" max="0" value="0" step="1" aria-label="As of date">
+  <div class="time" id="time" role="group" aria-labelledby="asof-label" hidden>
+    <button id="asof-prev" type="button" class="link" aria-label="Previous recorded date">‹</button>
+    <div id="asof-view"><ol id="asof-stops"></ol></div>
+    <button id="asof-next" type="button" class="link" aria-label="Next recorded date">›</button>
+    <label id="asof-label" for="asof-date">As of</label>
     <input id="asof-date" type="date" required>
-    <button id="asof-today" class="secondary" type="button">Today</button>
   </div>
 </div>
 <footer>

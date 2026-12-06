@@ -207,24 +207,50 @@ function setupViews() {
   return show;
 }
 
-// The "as of" slider: from the first record (or birth) to today, one step per day; a date input and Today button.
+// The "as of" timeline: one stop per day with a record, plus today. It shows the stops around the chosen day; the
+// arrows step through them, and the chosen stop opens a date picker for any other day.
 function setupTime(birthDate) {
-  const range = $('asof-range'), input = $('asof-date');
-  const day = (d) => Date.UTC(...d.split('-').map((x, i) => Number(x) - (i === 1 ? 1 : 0))) / 864e5;
-  const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+  const input = $('asof-date'), stops = $('asof-stops'), prev = $('asof-prev'), next = $('asof-next');
+  const fmt = (d) => new Date(`${d}T00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const view = $('asof-view');
+  let all = [], at = 0;
+  // A mouse wheel scrolls the strip sideways too.
+  view.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); view.scrollLeft += e.deltaY; } }, { passive: false });
+  // The strip holds every stop and scrolls sideways; choosing a stop scrolls it to the middle. It is rebuilt
+  // only when the set of days changes, so moving along it animates.
   const sync = () => {
-    const first = asOf.state?.first && asOf.state.first > birthDate ? asOf.state.first : birthDate;
-    range.min = day(first); range.max = day(today());
-    range.value = day(asOf.date);
+    const days = [...new Set([...(asOf.state?.dates ?? []).filter((d) => d >= birthDate && d <= today()), today(), asOf.date])].sort();
+    const rebuilt = days.join() !== all.join();
+    if (rebuilt) {
+      all = days;
+      stops.replaceChildren(...all.map((d) => {
+        const li = el('li'), b = el('button');
+        b.type = 'button';
+        b.append(el('span', d === today() ? 'Today' : fmt(d)));
+        b.addEventListener('click', () => (d === asOf.date ? input.showPicker() : go(d)));
+        li.append(b);
+        return li;
+      }));
+    }
+    at = all.indexOf(asOf.date);
+    // Scroll the chosen stop to the middle: the strip's side padding makes stop i sit centred at i stop-widths.
+    view.scrollTo({ left: at * stops.firstChild.offsetWidth, behavior: !rebuilt && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+    [...stops.children].forEach((li, i) => {
+      const b = li.firstChild, on = i === at;
+      b.toggleAttribute('aria-current', on); if (on) b.setAttribute('aria-current', 'date');
+      b.title = on ? 'Pick another date' : '';
+      b.tabIndex = Math.abs(i - at) > 2 ? -1 : 0; // stops off the visible strip stay out of the tab order
+    });
+    prev.disabled = at === 0; next.disabled = at === all.length - 1;
     input.value = asOf.date; input.min = birthDate; input.max = today();
-    range.setAttribute('aria-valuetext', asOf.date);
   };
-  range.addEventListener('input', () => { asOf.date = iso(Number(range.value)); input.value = asOf.date; setAsOf(asOf.date); });
-  input.addEventListener('change', () => { if (input.value) setAsOf(input.value < birthDate ? birthDate : input.value); });
-  $('asof-today').addEventListener('click', () => setAsOf(today()));
+  const go = (d) => { setAsOf(d); sync(); };
+  prev.addEventListener('click', () => go(all[at - 1]));
+  next.addEventListener('click', () => go(all[at + 1]));
+  input.addEventListener('change', () => { if (input.value) go(input.value < birthDate ? birthDate : input.value); });
   asOf.addEventListener('change', sync);
-  sync();
   $('time').hidden = false;
+  sync();
 }
 
 // Change sex or birth date: check first (what happens to the records), then apply, then reload the page.

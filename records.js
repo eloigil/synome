@@ -377,8 +377,9 @@ export function stateAt(conn, d) {
   for (const r of results) if (r.status === 'low' || r.status === 'high') add(r, `${r.target.name} ${r.status}`);
   for (const r of episodes) add(r, r.target.name);
   for (const r of findings) add(r, `finding (${r.target?.name})`);
-  const first = conn.query('MATCH (r) WHERE r:Record OR r:Document RETURN toString(min(coalesce(r.date, r.start))) AS f').rows[0]?.f ?? null;
-  return { date: d, first, results, takings, episodes, findings, documents, tint };
+  // Every day something was recorded, oldest first: the stops of the timeline.
+  const dates = conn.query('MATCH (r) WHERE r:Record OR r:Document RETURN DISTINCT toString(coalesce(r.date, r.start)) AS d ORDER BY d').rows.map((r) => r.d).filter(Boolean);
+  return { date: d, first: dates[0] ?? null, dates, results, takings, episodes, findings, documents, tint };
 }
 
 // The latest result of one marker on or before a date, for the details pane.
