@@ -72,3 +72,14 @@ main:not([hidden]), #dashboards:not([hidden]) { animation: fade-in var(--dur-fas
 #right > [role=tabpanel]:not([hidden]) { animation: arrive var(--dur-fast) var(--ease); }
 #search-results:not([hidden]) { animation: arrive var(--dur-fast) var(--ease); transform-origin: top; }
 #flash:not([hidden]) { animation: arrive var(--dur-slow) var(--ease); }
+/* Body view on a wide screen: the bar (console link, timeline) belongs to the body's half only, so the right pane runs
+   to the bottom of the window. The bar floats over the bottom of the left column and the body pane leaves room for
+   it. Dashboards and phones keep the bar as a full row. */
+@media (min-width: 721px) {
+  body:has(main:not([hidden])) { --bar-h: 84px; grid-template-rows: auto 1fr; }
+  body:has(main:not([hidden])) #bar { position: fixed; left: 0; bottom: 0; width: 50%; height: var(--bar-h); box-sizing: border-box; grid-template-columns: auto minmax(0, 1fr); padding: 10px 12px 22px 32px; }
+  body:has(main:not([hidden])) #bar .time { width: auto; }
+  body:has(main:not([hidden])) #view { margin-bottom: var(--bar-h); }
+  /* the last lines of the right pane can scroll clear of the Ask Synome button */
+  #details, #records-pane, #explore-pane { padding-bottom: 76px; }
+}
