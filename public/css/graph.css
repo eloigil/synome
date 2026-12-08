@@ -53,11 +53,6 @@
 .value-block p { flex-basis: 100%; margin: 0; }
 .st-pill { padding: 1px 12px; border-radius: var(--pill); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; background: color-mix(in srgb, var(--raises) 14%, transparent); color: var(--raises); }
 .st-pill.st-low, .st-pill.st-high { background: var(--bad-soft); color: var(--bad); }
-/* Quiet actions */
-.explore-actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 6px 0 2px; }
-.explore-actions .chip, #details details.expand .chip { background: none; box-shadow: none; color: var(--muted); padding: 5px 10px; }
-.explore-actions .chip:hover { color: var(--accent-ink); background: var(--accent-soft); }
-#details details.expand { margin: 10px 0 2px; } #details details.expand summary { cursor: pointer; color: var(--muted); font-size: 11px; letter-spacing: var(--track); text-transform: uppercase; }
 /* Explore: what if and trace-back */
 #explore-pane { overflow: auto; min-height: 0; }
 .explore-head { padding: 14px 24px 4px; }
@@ -103,3 +98,29 @@ ul.rows .chips { margin-top: 2px; } ul.rows .chips .outcome { font-weight: norma
 :is(#graph, .chain) .pill { transition: fill var(--dur-quick) var(--ease), stroke var(--dur-quick) var(--ease); }
 :is(#graph, .chain) .nb:hover .pill { fill: var(--raised); }
 .pane-head p, .value-block { animation: fade-in var(--dur-fast) var(--ease); }
+/* The selected node's actions: a row of icon buttons, each a round well with its name under it. The ones that open
+   choices press in while open; the choices grow in under the row (grid rows 0fr to 1fr, so no height is measured). */
+.node-actions { display: flex; gap: 4px; margin: 16px 0 0 -10px; }
+.node-actions button { display: grid; justify-items: center; gap: 9px; min-width: 84px; padding: 4px 10px 6px; border-radius: 16px; background: none; box-shadow: none; color: var(--muted); font-size: 11px; letter-spacing: var(--track); transform: none; }
+.node-actions button:hover { box-shadow: none; color: var(--text); }
+.node-actions i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-quick) var(--ease); }
+.node-actions svg { stroke-width: 1.4; }
+.node-actions button:hover i { box-shadow: 7px 7px 18px rgb(0 0 0 / .12), -6px -6px 16px rgb(255 255 255 / .95); }
+.node-actions button:active i { transform: scale(.95); }
+.node-actions button[aria-expanded=true] { color: var(--text); }
+.node-actions button[aria-expanded=true] i { background: var(--bg); box-shadow: var(--shadow-inset); color: var(--accent-ink); }
+.node-actions-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-fast) var(--ease); }
+.node-actions-panel[data-open=true] { grid-template-rows: 1fr; }
+.node-actions-panel > div { overflow: hidden; min-height: 0; opacity: 0; filter: blur(var(--m-blur)); transition: opacity var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
+.node-actions-panel[data-open=true] > div { opacity: 1; filter: none; }
+.node-actions-panel > div > * { margin: 12px 0 6px; padding: 14px 16px; border-radius: 14px; background: var(--bg); box-shadow: var(--shadow-inset); }
+/* What if: a sentence ending in its two choices */
+.whatif-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; }
+.whatif-choice .pair { display: inline-flex; gap: 6px; }
+.whatif-choice .chip { padding: 6px 16px; }
+.whatif-choice .chip:hover { background: var(--accent-soft); color: var(--accent-ink); }
+/* Expand: the interest field on its own line, then the button and the web-search switch, then what is sent */
+.node-actions-panel .grow-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.node-actions-panel .grow-controls input[type=text] { flex: 1 1 100%; width: auto; margin: 0; padding: 8px 12px; background: var(--raised); }
+.node-actions-panel .grow-controls label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.node-actions-panel .grow-controls p { flex-basis: 100%; margin: 2px 0 0; max-width: 68ch; line-height: 1.45; }

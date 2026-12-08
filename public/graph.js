@@ -299,8 +299,7 @@ export function showGraph(svgBox, legend, details) {
       }
       return item;
     }), ...(groups.some((g) => SIGN[g.type]) ? [el('span', '+ raises', 'raises'), el('span', '− lowers (dashed)', 'lowers')] : []),
-    ...(anyAi ? [el('span', 'AI-added: dotted outline or link', 'ai-legend')] : []),
-    el('span', 'Links read outward from the centre.', 'muted'));
+    ...(anyAi ? [el('span', 'AI-added: dotted outline or link', 'ai-legend')] : []));
   }
 
   // A marker's normal ranges in plain words: the band for this profile, then every band.
@@ -418,12 +417,10 @@ export function showGraph(svgBox, legend, details) {
     const parts = [title];
     if (hero) parts.push(hero);
     if (p.description) parts.push(el('p', p.description, 'description'));
-    const actions = exploreActions(node, groups, latest);
+    const actions = nodeActions(node, groups, latest);
     if (actions) parts.push(actions);
     parts.push(dl);
     if (added) { const r = el('p'); r.append(removeButton('node', p.id ?? node.id, `${nameOf(node)} and its AI-added links`)); parts.push(r); }
-    const grow = expandControls(node);
-    if (grow) parts.push(grow);
     for (const g of groups) {
       const section = el('section');
       section.dataset.group = `${g.type}:${g.out}`;
@@ -441,34 +438,89 @@ export function showGraph(svgBox, legend, details) {
     details.replaceChildren(...parts);
   }
 
-  // What if / trace back, for knowledge nodes in the causal network (a marker through what it measures), seed or added later.
-  function exploreActions(node, groups, latest) {
-    const type = node.labels.find((l) => CAUSAL_TYPES.includes(l));
-    const causal = groups.some((g) => SIGN[g.type]) || (type === 'Marker' && groups.some((g) => g.type === 'MEASURES' && g.out));
-    if (!type || !causal) return null;
-    const [hi, lo] = [stateWord(type, 1), stateWord(type, -1)];
-    const box = el('div', null, 'toolbar explore-actions');
-    const add = (text, detail) => { const b = el('button', text, 'chip'); b.type = 'button'; b.addEventListener('click', () => explore({ id: node.id, ...detail })); box.append(b); };
-    add(`What if ${hi === 'high' ? 'this were high' : hi}`, { mode: 'whatif', dir: 'high' });
-    add(`What if ${lo}`, { mode: 'whatif', dir: 'low' });
-    if (type === 'Symptom' || type === 'Condition') add('Trace back: what could cause this?', { mode: 'traceback', dir: 'high' });
-    if (type === 'Marker' && (latest?.status === 'low' || latest?.status === 'high')) add(`Trace back: why could this be ${latest.status}?`, { mode: 'traceback', dir: latest.status });
-    return box;
-  }
-
-  // Expand: add more of what connects to this node (knowledge nodes and body parts), optionally focused on an interest.
+  // The actions of the selected node, as a row of icons: What if and Trace back (knowledge nodes in the causal
+  // network; a marker through what it measures; seed or added later) and Expand (knowledge nodes and body parts).
+  // Each shows only where it applies; a node with none has no row. What if and Expand open their choices under the
+  // row; Trace back goes straight to Explore.
   const EXPANDABLE = ['Marker', 'Molecule', 'Process', 'Condition', 'Symptom', 'Medication', 'Gene', 'Structure'];
-  function expandControls(node) {
-    if (!node.labels.some((l) => EXPANDABLE.includes(l))) return null;
-    const box = el('details', null, 'expand');
-    box.append(el('summary', 'Expand: add more of what connects to this'));
-    const interest = el('input');
-    Object.assign(interest, { type: 'text', maxLength: 200, placeholder: 'Optional: what interests you, e.g. genes, drug interactions' });
-    interest.setAttribute('aria-label', 'What you are interested in (optional)');
-    box.append(growControls('Expand with AI', async (webSearch) => {
-      const r = await runGrowth({ mode: 'expand', id: node.id, interest: interest.value.trim() || undefined, webSearch }, `Expanding ${nameOf(node)}`);
-      if (r) showRun(r);
-    }, { extra: interest }));
+  const ACTION_ICONS = {
+    whatif: ICONS.Marker,
+    trace: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.5M8.2 13.2l7.6 4.5"/>',
+    expand: '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>',
+  };
+  function nodeActions(node, groups, latest) {
+    const bar = el('div', null, 'node-actions'), panel = el('div', null, 'node-actions-panel'), inner = el('div'), box = el('div');
+    panel.append(inner);
+    inner.inert = true;
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', `Actions for ${nameOf(node)}`);
+    const item = (icon, label, title, act) => {
+      const b = el('button');
+      b.type = 'button';
+      b.title = title;
+      const ico = svg('svg', { ...ICON_ATTRS, viewBox: '0 0 24 24', width: 20, height: 20, stroke: 'currentColor' });
+      ico.innerHTML = ACTION_ICONS[icon];
+      const well = el('i');
+      well.append(ico);
+      b.append(well, el('span', label));
+      b.addEventListener('click', () => act(b));
+      bar.append(b);
+    };
+    // An item that opens its choices under the row; clicking it again, another item, or Escape closes them. The
+    // panel grows and shrinks (graph.css), so a closed one keeps its content, inert, until the next one replaces it.
+    const close = () => {
+      for (const x of bar.children) if (x.hasAttribute('aria-expanded')) x.setAttribute('aria-expanded', 'false');
+      panel.dataset.open = 'false';
+      inner.inert = true;
+    };
+    const opens = (content) => (b) => {
+      const open = b.getAttribute('aria-expanded') === 'true';
+      close();
+      if (open) return;
+      b.setAttribute('aria-expanded', 'true');
+      inner.replaceChildren(content);
+      inner.inert = false;
+      panel.dataset.open = 'true';
+      content.querySelector('button, input')?.focus({ preventScroll: true });
+    };
+    box.addEventListener('keydown', (e) => {
+      const b = e.key === 'Escape' && bar.querySelector('[aria-expanded=true]');
+      if (b) { e.stopPropagation(); close(); b.focus(); }
+    });
+    const go = (detail) => () => explore({ id: node.id, ...detail });
+    const type = node.labels.find((l) => CAUSAL_TYPES.includes(l));
+    const causal = type && (groups.some((g) => SIGN[g.type]) || (type === 'Marker' && groups.some((g) => g.type === 'MEASURES' && g.out)));
+    if (causal) {
+      const [hi, lo] = [stateWord(type, 1), stateWord(type, -1)];
+      // "What if this were" [high] [low]: the two directions as one pair of choices.
+      const choice = el('div', null, 'whatif-choice');
+      choice.append(el('span', 'What if this were', 'muted'));
+      const pair = el('span', null, 'pair');
+      for (const [word, dir] of [[hi, 'high'], [lo, 'low']]) {
+        const b = el('button', word, 'chip');
+        b.type = 'button';
+        b.addEventListener('click', go({ mode: 'whatif', dir }));
+        pair.append(b);
+      }
+      choice.append(pair);
+      item('whatif', 'What if', 'What would this change?', opens(choice));
+      bar.lastChild.setAttribute('aria-expanded', 'false');
+      if (type === 'Symptom' || type === 'Condition') item('trace', 'Trace back', 'What could cause this?', go({ mode: 'traceback', dir: 'high' }));
+      if (type === 'Marker' && (latest?.status === 'low' || latest?.status === 'high')) item('trace', 'Trace back', `Why could this be ${latest.status}?`, go({ mode: 'traceback', dir: latest.status }));
+    }
+    if (node.labels.some((l) => EXPANDABLE.includes(l))) {
+      const interest = el('input');
+      Object.assign(interest, { type: 'text', maxLength: 200, placeholder: 'Optional: what interests you, e.g. genes, drug interactions' });
+      interest.setAttribute('aria-label', 'What you are interested in (optional)');
+      const grow = growControls('Expand with AI', async (webSearch) => {
+        const r = await runGrowth({ mode: 'expand', id: node.id, interest: interest.value.trim() || undefined, webSearch }, `Expanding ${nameOf(node)}`);
+        if (r) showRun(r);
+      }, { extra: interest });
+      item('expand', 'Expand', 'Add more of what connects to this, with AI', opens(grow));
+      bar.lastChild.setAttribute('aria-expanded', 'false');
+    }
+    if (!bar.children.length) return null;
+    box.append(bar, panel);
     return box;
   }
 
