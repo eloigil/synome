@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { selection, select } from './selection.js';
-import { asOf } from './time.js';
+import { asOf, clearAsOf, today } from './time.js';
 import { el, fetchOk, getJson } from './util.js';
 
 const COLORS = {
@@ -146,6 +146,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   function paint(ids, frame) {
     clear();
     selected = [...new Set(ids)].map((i) => meshes.get(i)).filter(Boolean);
+    applyTint(); // the date's tint steps aside while something is selected
     subtitle();
     if (!selected.length) return render();
     const focus = new THREE.Box3();
@@ -171,16 +172,20 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     }
     render();
   }
-  selection.addEventListener('change', ({ detail: { id, source } }) => show(id ? [id] : [], source));
+  // A selection the person made hides the date's tint (also when it has no place in the body); the demo's own
+  // selections (the first one on load, the intro's steps) keep it.
+  let quiet = false;
+  selection.addEventListener('change', ({ detail: { id, source } }) => { quiet = !!id && source !== 'intro'; show(id ? [id] : [], source); });
   selection.addEventListener('path', ({ detail: { meshes } }) => { request++; paint(meshes, false); });
 
-  // Tint as of the slider's date; the selection highlight wins over the tint.
+  // Tint as of the slider's date. A selection replaces it: only the selected parts are lit, and the tint comes back
+  // when the selection is cleared.
   function applyTint() {
-    const items = asOf.state?.tint ?? [];
+    const items = asOf.state?.tint ?? [], on = !quiet && !asOf.none;
     for (const m of tinted) if (!selected.includes(m)) m.material = materials[m.userData.part.system] ?? fallback;
     for (const o of tintOverlays) scene.remove(o);
     tinted.clear(); tintOverlays = [];
-    for (const t of items) for (const id of t.meshes) { const m = meshes.get(id); if (m) tinted.add(m); }
+    if (on) for (const t of items) for (const id of t.meshes) { const m = meshes.get(id); if (m) tinted.add(m); }
     for (const m of tinted) {
       if (!selected.includes(m)) m.material = tint;
       // Skin wraps the whole body: an overlay on it would wash everything peach, so it is tinted on its surface only.
@@ -195,15 +200,39 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       tintOverlays.push(o);
     }
     if (tintBox) {
-      // One line per reason; items with no place in the body are named separately, not as if they were tinted.
-      const shown = [...new Set(items.filter((t) => t.meshes.some((id) => meshes.has(id))).flatMap((t) => t.reasons))];
-      const nowhere = [...new Set(items.filter((t) => !t.meshes.some((id) => meshes.has(id))).flatMap((t) => t.reasons))];
-      tintBox.hidden = !items.length;
+      // Each reason is a link to its item in the graph; items with no place in the body are named separately, not as
+      // if they were tinted.
+      const links = (list) => list.flatMap((t) => t.reasons.map((reason) => {
+        const b = el('button', reason, 'link');
+        b.type = 'button';
+        b.title = 'Show in the graph';
+        b.addEventListener('click', () => { select(t.id, 'tint'); document.getElementById('tab-graph')?.click(); });
+        return b;
+      })).flatMap((b, i) => (i ? [', ', b] : [b]));
+      const shown = links(items.filter((t) => t.meshes.some((id) => meshes.has(id))));
+      const nowhere = links(items.filter((t) => !t.meshes.some((id) => meshes.has(id))));
+      tintBox.hidden = asOf.none || (!items.length && asOf.date === today());
+      tintBox.classList.toggle('off', !on);
       const parts = [];
-      if (shown.length) parts.push(el('span', null, 'swatch'), ` As of ${asOf.state?.date}, tinted: parts linked to `, el('b', shown.join(', ')));
+      if (shown.length) { const b = el('b'); b.append(...shown); parts.push(el('span', null, 'swatch'), ` As of ${asOf.state?.date}, ${on ? 'tinted: parts' : 'parts'} linked to `, b); }
       else parts.push(`As of ${asOf.state?.date}: nothing to tint.`);
-      if (nowhere.length) parts.push(el('div', `No body location: ${nowhere.join(', ')}`));
-      parts.push(el('div', 'Linked through the graph: a result outside its range, an active symptom or condition, or a finding. Not a diagnosis.', 'muted'));
+      if (nowhere.length) { const d = el('div', 'No body location: '); d.append(...nowhere); parts.push(d); }
+      if (on) parts.push(el('div', 'Linked through the graph: a result outside its range, an active symptom or condition, or a finding. Not a diagnosis.', 'muted'));
+      else {
+        const back = el('button', 'Clear the selection', 'link');
+        back.type = 'button';
+        back.addEventListener('click', () => select(null, 'tint'));
+        const d = el('div', 'The tint is hidden while something is selected. ', 'muted');
+        d.append(back, ' to show it again.');
+        parts.push(d);
+      }
+      // An X clears the date: no date chosen, nothing tinted, until a date is picked on the timeline again.
+      const x = el('button', '×', 'chip clear');
+      x.type = 'button';
+      x.title = 'Clear the date';
+      x.setAttribute('aria-label', 'Clear the date: nothing is tinted');
+      x.addEventListener('click', clearAsOf);
+      parts.unshift(x);
       tintBox.replaceChildren(...parts);
     }
     render();

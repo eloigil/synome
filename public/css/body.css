@@ -13,6 +13,10 @@
 #tint { position: absolute; left: 14px; bottom: 12px; max-width: min(270px, 60%); padding: 10px 14px; line-height: 1.45; background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow-raised); font-size: 11px; color: var(--muted); }
 #tint b { color: var(--accent-ink); font-weight: 500; }
 #tint .swatch { background: var(--tint); }
+#tint .clear { float: right; margin: -4px -8px 2px 8px; padding: 2px 8px 4px; font-size: 14px; line-height: 1; letter-spacing: 0; }
+#tint button.link { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
+#tint button.link:hover { text-decoration-color: currentColor; }
+#tint.off .swatch { background: none; box-shadow: inset 0 0 0 1px var(--muted); }
 /* Phones: the legend keeps its first line only, so it does not cover the body. */
 @media (max-width: 720px) { #tint { max-width: none; right: 14px; } #tint div { display: none; } }
 #systems.open .list { animation: arrive var(--dur-fast) var(--ease); transform-origin: top left; }

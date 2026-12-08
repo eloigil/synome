@@ -7,7 +7,7 @@ import { setupRecords } from './records.js';
 import { setupExplore } from './explore.js';
 import { setupDashboards } from './dashboards.js';
 import { setupChat } from './chat.js';
-import { asOf, setAsOf, recordsChanged, today } from './time.js';
+import { asOf, setAsOf, clearAsOf, recordsChanged, today } from './time.js';
 import { el, getJson as api, postJson, flash, ask } from './util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -227,27 +227,28 @@ function setupTime(birthDate) {
         const li = el('li'), b = el('button');
         b.type = 'button';
         b.append(el('span', d === today() ? 'Today' : fmt(d)));
-        b.addEventListener('click', () => (d === asOf.date ? input.showPicker() : go(d)));
+        b.addEventListener('click', () => (d === asOf.date && !asOf.none ? input.showPicker() : go(d)));
         li.append(b);
         return li;
       }));
     }
-    at = all.indexOf(asOf.date);
+    at = asOf.none ? -1 : all.indexOf(asOf.date); // -1: no date chosen, no stop lit
     // Scroll the chosen stop to the middle: the strip's side padding makes stop i sit centred at i stop-widths.
-    view.scrollTo({ left: at * stops.firstChild.offsetWidth, behavior: !rebuilt && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+    view.scrollTo({ left: (at < 0 ? all.length - 1 : at) * stops.firstChild.offsetWidth, behavior: !rebuilt && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
     [...stops.children].forEach((li, i) => {
       const b = li.firstChild, on = i === at;
       b.toggleAttribute('aria-current', on); if (on) b.setAttribute('aria-current', 'date');
       b.title = on ? 'Pick another date' : '';
       b.tabIndex = Math.abs(i - at) > 2 ? -1 : 0; // stops off the visible strip stay out of the tab order
     });
-    prev.disabled = at === 0; next.disabled = at === all.length - 1;
-    input.value = asOf.date; input.min = birthDate; input.max = today();
+    prev.disabled = at === 0; next.disabled = at < 0 || at === all.length - 1;
+    input.value = asOf.none ? '' : asOf.date; input.min = birthDate; input.max = today();
   };
   const go = (d) => { setAsOf(d); sync(); };
-  prev.addEventListener('click', () => go(all[at - 1]));
+  prev.addEventListener('click', () => go(all[(at < 0 ? all.length : at) - 1]));
   next.addEventListener('click', () => go(all[at + 1]));
-  input.addEventListener('change', () => { if (input.value) go(input.value < birthDate ? birthDate : input.value); });
+  // Clearing the date in the picker leaves no date chosen.
+  input.addEventListener('change', () => { if (!input.value) { clearAsOf(); sync(); } else go(input.value < birthDate ? birthDate : input.value); });
   asOf.addEventListener('change', sync);
   $('time').hidden = false;
   sync();

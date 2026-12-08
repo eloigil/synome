@@ -7,6 +7,7 @@ export const today = () => new Date().toLocaleDateString('en-CA');
 export const asOf = new EventTarget();
 asOf.date = today();
 asOf.state = null;
+asOf.none = false; // no date chosen: everything reads as of today, and the body shows no tint
 
 let request = 0, timer = 0, recordsDirty = false;
 // detail.records: true when records changed (lists reload), false when only the date moved.
@@ -24,12 +25,15 @@ async function refresh(records = false) {
 }
 
 // Moving the slider fires often: fetch once it settles a little.
-export function setAsOf(date) {
+export function setAsOf(date, none = false) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+  asOf.none = none;
   asOf.date = date > today() ? today() : date;
   clearTimeout(timer);
   timer = setTimeout(() => refresh(false), 80);
 }
+
+export const clearAsOf = () => setAsOf(today(), true);
 
 // After a save, edit or delete.
 export const recordsChanged = () => refresh(true);
