@@ -49,7 +49,7 @@ table.list th, table.list td { text-align: left; vertical-align: top; padding: 1
 table.list th { color: var(--muted); font-size: 11px; padding-bottom: 6px; white-space: nowrap; }
 table.list td:first-child { white-space: nowrap; color: var(--muted); }
 table.list tr { transition: background-color var(--dur-quick) var(--ease); }
-table.list tr:hover td { background: rgb(255 255 255 / .45); }
+table.list tr:hover td { background: var(--hover); }
 table.list tr:last-child td { border-bottom: 0; }
 table.list tr.later { opacity: .5; }
 table.list .status + .small { display: block; margin-top: 2px; }
@@ -70,7 +70,7 @@ table.list td.actions { width: 1%; padding: 6px 4px; text-align: right; }
 .bad b, .bad { color: var(--bad); }
 .ok b { color: var(--raises); }
 .status.low, .status.high { background: var(--bad-soft); color: var(--bad); }
-.status.normal { background: #d6ecdd; color: var(--raises); }
+.status.normal { background: var(--ok-soft); color: var(--raises); }
 .status.unknown { color: var(--muted); }
 dialog.confirm { width: min(1240px, 97vw); max-height: 92vh; padding: 0; }
 dialog.confirm[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }

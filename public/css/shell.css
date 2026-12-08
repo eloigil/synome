@@ -5,7 +5,7 @@ header h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: .5em; 
 .views button { background: none; color: var(--muted); box-shadow: none; padding: 7px 16px; }
 .views button[aria-selected=true] { background: var(--raised); color: var(--text); box-shadow: var(--shadow-raised); }
 #who { color: var(--muted); font-size: 12px; letter-spacing: .02em; margin-left: auto; }
-#edit-profile { padding: 8px; display: grid; place-items: center; line-height: 0; }
+#edit-profile, #theme-toggle { padding: 8px; display: grid; place-items: center; line-height: 0; }
 .search { position: relative; flex: 0 1 280px; }
 #search { width: 100%; padding: 7px 16px; border-radius: var(--pill); font-size: 13px; }
 #search-results { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; margin: 6px 0 0; padding: 6px 0; list-style: none; background: var(--panel); border-radius: var(--radius); max-height: 60vh; overflow: auto; box-shadow: var(--shadow-pop); }

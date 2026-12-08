@@ -93,8 +93,8 @@ const CW = 8.4; // px per letter of the 11px tracked uppercase text
 const pw = (s, k = 1) => s.length * CW * k + 40;
 function pillDefs(defs, id) {
   const f = svg('filter', { id, x: '-20%', y: '-40%', width: '140%', height: '200%' }, defs);
-  svg('feDropShadow', { dx: 3, dy: 3, stdDeviation: 3, 'flood-color': '#000', 'flood-opacity': 0.13, in: 'SourceGraphic', result: 'a' }, f);
-  svg('feDropShadow', { dx: -3, dy: -3, stdDeviation: 3, 'flood-color': '#fff', 'flood-opacity': 0.9, in: 'SourceGraphic', result: 'b' }, f);
+  svg('feDropShadow', { dx: 3, dy: 3, stdDeviation: 3, style: 'flood-color: var(--pill-lo)', in: 'SourceGraphic', result: 'a' }, f); // colours follow the theme
+  svg('feDropShadow', { dx: -3, dy: -3, stdDeviation: 3, style: 'flood-color: var(--pill-hi)', in: 'SourceGraphic', result: 'b' }, f);
   const m = svg('feMerge', {}, f);
   svg('feMergeNode', { in: 'b' }, m); svg('feMergeNode', { in: 'a' }, m);
 }

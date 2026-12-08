@@ -105,7 +105,7 @@ ul.rows .chips { margin-top: 2px; } ul.rows .chips .outcome { font-weight: norma
 .node-actions button:hover { box-shadow: none; color: var(--text); }
 .node-actions i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-quick) var(--ease); }
 .node-actions svg { stroke-width: 1.4; }
-.node-actions button:hover i { box-shadow: 7px 7px 18px rgb(0 0 0 / .12), -6px -6px 16px rgb(255 255 255 / .95); }
+.node-actions button:hover i { box-shadow: var(--shadow-hover); }
 .node-actions button:active i { transform: scale(.95); }
 .node-actions button[aria-expanded=true] { color: var(--text); }
 .node-actions button[aria-expanded=true] i { background: var(--bg); box-shadow: var(--shadow-inset); color: var(--accent-ink); }

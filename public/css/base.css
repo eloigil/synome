@@ -9,6 +9,10 @@
   --shadow-raised: 5px 5px 14px rgb(0 0 0 / .09), -5px -5px 14px rgb(255 255 255 / .85);
   --shadow-inset: inset 2px 2px 5px rgb(0 0 0 / .08), inset -2px -2px 5px rgb(255 255 255 / .8);
   --shadow-pop: 0 14px 40px rgb(0 0 0 / .16);
+  --shadow-hover: 7px 7px 18px rgb(0 0 0 / .12), -6px -6px 16px rgb(255 255 255 / .95);
+  --hover: rgb(255 255 255 / .45); --ok-soft: #d6ecdd; --backdrop: rgb(60 62 68 / .35);
+  /* the two halves of a graph pill's shadow (an SVG filter): shade and highlight */
+  --pill-lo: rgb(0 0 0 / .13); --pill-hi: rgb(255 255 255 / .9);
   --radius: 14px; --pill: 999px;
   --font: "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
   --track: .22em; --track-tight: .12em;
@@ -16,6 +20,23 @@
   --dur-quick: 150ms; --dur-fast: 250ms; --dur-slow: 400ms;
   /* What an entrance moves through; reduced motion zeroes the movement and keeps the fade. */
   --m-dist: 6px; --m-scale: .97; --m-blur: 2px;
+}
+/* Dark theme: the same soft relief on charcoal. Set by data-theme on <html> (index.html picks it before first paint:
+   the saved choice, else the system's). The highlights of the relief turn faint, the shades deepen; the amber fill
+   is deep enough to carry light text. */
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #1e2024; --panel: #25282d; --raised: #2b2e34; --line: #3a3d44;
+  --text: #ecedef; --muted: #a3a8b0;
+  --accent: #8f5d1f; --accent-soft: #4a3618; --accent-ink: #f0c48a;
+  --raises: #6fcf97; --lowers: #f08a78; --bad: #f08a78; --bad-soft: #4a2622;
+  --user: #7fb2ea; --ai: #6fd3bd; --ai-soft: #17403a; --ai-obs: #b79cf0;
+  --shadow-raised: 5px 5px 14px rgb(0 0 0 / .42), -4px -4px 12px rgb(255 255 255 / .04);
+  --shadow-inset: inset 2px 2px 5px rgb(0 0 0 / .5), inset -2px -2px 5px rgb(255 255 255 / .04);
+  --shadow-pop: 0 14px 40px rgb(0 0 0 / .6);
+  --shadow-hover: 7px 7px 18px rgb(0 0 0 / .55), -5px -5px 14px rgb(255 255 255 / .06);
+  --hover: rgb(255 255 255 / .05); --ok-soft: #1f3d2c; --backdrop: rgb(0 0 0 / .55);
+  --pill-lo: rgb(0 0 0 / .5); --pill-hi: rgb(255 255 255 / .06);
 }
 /* Uppercase tracked label: section titles, nav, buttons. */
 /* Two label voices: wide tracking for titles, tighter for controls and table/definition labels (often long). */
@@ -36,7 +57,7 @@ dd { margin: 0; }
 .muted { color: var(--muted); }
 .shared { color: var(--accent-ink); }
 dialog { background: var(--panel); color: var(--text); border: 0; border-radius: var(--radius); box-shadow: var(--shadow-pop); padding: 24px 28px; width: min(380px, 92vw); }
-dialog::backdrop { background: rgb(60 62 68 / .35); }
+dialog::backdrop { background: var(--backdrop); }
 form { display: grid; gap: 12px; }
 fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 16px; }
 legend { margin-bottom: 4px; }
@@ -61,7 +82,7 @@ table, .big, time, input[type=date] { font-variant-numeric: tabular-nums lining-
 /* One motion voice: quick ease-out on the properties that change. */
 button, .chip, input, select, textarea, ul.rows .row { transition: background-color var(--dur-quick) var(--ease), box-shadow var(--dur-quick) var(--ease), color var(--dur-quick) var(--ease), border-color var(--dur-quick) var(--ease), transform var(--dur-quick) var(--ease); }
 button:not(.link, :disabled):active { transform: scale(.97); }
-button:not(.link, :disabled):hover { box-shadow: 7px 7px 18px rgb(0 0 0 / .12), -6px -6px 16px rgb(255 255 255 / .95); }
+button:not(.link, :disabled):hover { box-shadow: var(--shadow-hover); }
 /* Entrances: a surface arrives from where it was opened (set transform-origin on the element). */
 @keyframes arrive { from { opacity: 0; transform: translateY(var(--m-dist)) scale(var(--m-scale)); filter: blur(var(--m-blur)); } }
 @keyframes fade-in { from { opacity: 0; } }

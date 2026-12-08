@@ -41,7 +41,7 @@ details.alt table { margin-top: 4px; }
 .chart .band-edge.report { stroke-opacity: .9; stroke-dasharray: 5 3; stroke-width: 1.5; }
 .chart .note-plate { fill: var(--panel); fill-opacity: .9; }
 .chart .band-note { fill: var(--text); font-size: 11px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
-.chart .series { fill: none; stroke: #4a4e55; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .series { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .asof { stroke: var(--accent-ink); stroke-width: 1.5; }
 .chart .hit { fill: transparent; }
 .chart .pt { stroke: var(--panel); stroke-width: 2; paint-order: stroke; }

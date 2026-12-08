@@ -316,7 +316,13 @@ try {
   $('note').hidden = me.sex !== 'female';
   showGraph($('graph'), $('legend'), $('details'));
   // "/" jumps to the search box from anywhere outside a text field.
-  addEventListener('keydown', (e) => { if (e.key === '/' && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); $('search').focus(); } });
+  // Light / dark: flips the theme set in index.html and remembers it.
+$('theme-toggle').addEventListener('click', () => {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('theme', t); } catch {}
+});
+addEventListener('keydown', (e) => { if (e.key === '/' && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); $('search').focus(); } });
   const showTab = setupTabs();
   setupRecords($('records-pane'), { showTab, docDialog: $('doc-dialog') });
   setupTime(me.birthDate);
