@@ -1,5 +1,5 @@
 /* Chat: floating launcher pill bottom-right that opens into a raised card. */
-#chat-pane { position: fixed; right: 24px; bottom: 56px; z-index: 20; width: min(380px, calc(100vw - 32px)); max-height: 70vh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow-pop); overflow: hidden; }
+#chat-pane { position: fixed; right: 24px; bottom: 20px; z-index: 20; width: min(380px, calc(100vw - 32px)); max-height: 70vh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow-pop); overflow: hidden; }
 #chat-pane.collapsed { width: auto; background: var(--raised); border-radius: var(--pill); box-shadow: var(--shadow-raised); }
 #chat-pane.collapsed .chat-head { padding: 0; } #chat-pane.collapsed .chat-head h2 { display: none; }
 .chat-head { display: flex; gap: 8px; align-items: center; padding: 10px 14px 0; }

@@ -170,7 +170,8 @@ export function showGraph(svgBox, legend, details) {
   }
 
   // Drawn at the pane's pixel size (text stays readable), and again when the pane resizes.
-  let last = null, drawnId = null;
+  let last = null, drawnId = null, placed = new Map(); // placed: node id -> [x, y] in the last drawing
+  let freshAt = 0, freshFrom = null; // when the centre last changed, and where the new centre was just before
   new ResizeObserver(() => last && draw(last)).observe(svgBox);
 
   function draw(data) {
@@ -184,13 +185,23 @@ export function showGraph(svgBox, legend, details) {
     const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Neighbourhood of ${nameOf(node)}` });
     const defs = svg('defs', {}, root);
     pillDefs(defs, 'pill-shadow');
-    if (node.id !== drawnId) root.classList.add('fresh');
+    // A new centre that was on screen (a clicked neighbour): the view pans to it. The new drawing starts shifted so
+    // that the node sits where it was clicked and slides into place, while a copy of the old drawing slides the same
+    // way and fades out. Nothing else changes place. The pane often resizes right after (the legend rewraps), which
+    // redraws: that drawing picks the motion up where it was (elapsed) instead of cutting it.
+    const changed = node.id !== drawnId;
+    if (changed) { freshAt = performance.now(); freshFrom = placed.get(node.id) ?? null; }
+    const elapsed = performance.now() - freshAt, entering = elapsed < 900;
+    const was = entering && !matchMedia('(prefers-reduced-motion: reduce)').matches ? freshFrom : null;
+    const now = new Map();
+    const PAN = { duration: 520, easing: 'cubic-bezier(.22,1,.36,1)' };
+    if (entering) { root.classList.add('fresh'); root.style.setProperty('--t0', `${-elapsed}ms`); }
     drawnId = node.id;
     for (const kind of ['', 'raises', 'lowers']) {
       const arrow = svg('marker', { id: `arrow${kind && '-' + kind}`, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
       svg('path', { d: 'M0,0 L10,5 L0,10 z', class: `edge-head ${kind}` }, arrow);
     }
-    const edges = svg('g', {}, root), nodes = svg('g', {}, root);
+    const view = svg('g', {}, root), edges = svg('g', {}, view), nodes = svg('g', {}, view);
 
     // One slot per drawn neighbour and per "+k more"; groups take neighbouring slots. Pills are 26 px high, so each
     // column holds about one per 30 px; a hub draws fewer neighbours per group. With more than 6 groups the group
@@ -239,6 +250,7 @@ export function showGraph(svgBox, legend, details) {
         if (s.n.aiLink) line.classList.add('ai-link');
         svg('title', {}, g).textContent = `${nameOf(s.n)} (${s.n.labels.join(', ')}${s.n.ai ? ', AI-added' : ''}): ${groupName(s.g)}${s.n.aiLink ? ' (AI-added link)' : ''}${s.n.how ? `\n${s.n.how}` : ''}`;
         clickable(g, () => select(s.n.id, 'graph'), `${groupName(s.g)}: ${nameOf(s.n)}`);
+        now.set(s.n.id, [x, y]);
       }
       // Name each unsigned group once, on its first edge (signed ones carry + / − instead).
       if (nameGroups && !sign && slots.findIndex((t) => t.g === s.g) === i) svg('text', { x: mx - nx * 10, y: my - ny * 10 + 3, class: 'edge-label', 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
@@ -246,6 +258,31 @@ export function showGraph(svgBox, legend, details) {
 
     const c = svg('g', { class: 'centre', transform: `translate(${CX},${CY})` }, nodes);
     pill(c, cname, cw, { type: node.labels[0] ?? 'Node', h: ch, k: 1.1, cls: isAi(node.properties) ? 'ai-node' : '', shadow: 'pill-shadow' });
+    now.set(node.id, [CX, CY]);
+    placed = now;
+    if (was) {
+      const dx = was[0] - CX, dy = was[1] - CY, old = svgBox.querySelector('svg > g:not(.ghost)');
+      root.classList.add('pan');
+      c.classList.add('moved');
+      view.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], PAN).currentTime = elapsed;
+      const fade = (ghost) => {
+        const a = ghost.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${-dx}px,${-dy}px)`, opacity: 0 }], { ...PAN, duration: 360 });
+        a.currentTime = elapsed;
+        a.finished.then(() => ghost.remove(), () => {}); // rejected when a redraw moved it: that redraw fades it again
+      };
+      // A redraw mid-pan keeps the copy that is still fading. Moving it cancels its animation, so it is started again
+      // at the same point.
+      const fading = !changed && svgBox.querySelector('.ghost');
+      if (fading) { root.insertBefore(fading, view); fade(fading); }
+      if (changed && old) {
+        const ghost = old.cloneNode(true);
+        ghost.setAttribute('class', 'ghost');
+        ghost.setAttribute('aria-hidden', 'true');
+        for (const n of ghost.querySelectorAll('[tabindex]')) n.removeAttribute('tabindex');
+        root.insertBefore(ghost, view);
+        fade(ghost);
+      }
+    }
     if (!slots.length) svg('text', { x: CX, y: CY - 50, 'text-anchor': 'middle', class: 'edge-label' }, root).textContent = 'No relationships';
     svgBox.replaceChildren(root);
 

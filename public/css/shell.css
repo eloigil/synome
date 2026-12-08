@@ -1,4 +1,4 @@
-body { display: grid; grid-template-rows: auto 1fr auto auto; }
+body { display: grid; grid-template-rows: auto 1fr auto; }
 header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 20px 32px 8px; }
 header h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: .5em; text-transform: uppercase; }
 .views { display: flex; gap: 6px; }
@@ -26,7 +26,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:
 .tabs button[aria-selected=true] { color: var(--text); }
 .tabs button[aria-selected=true]::after { transform: scaleX(1); }
 /* bottom bar: console link left, timeline centred, room for the chat launcher right */
-#bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 10px 32px; padding-right: 190px; }
+#bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 10px 32px 22px; padding-right: 190px; }
 #open-console { justify-self: start; display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: var(--track); text-decoration: none; }
 .time { grid-column: 2; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 10px; width: min(640px, 46vw); font-size: 11px; color: var(--muted); }
 #asof-date { position: absolute; left: 50%; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
@@ -47,11 +47,6 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:
 #asof-stops button[aria-current]::after { transform: scale(1.45); background: var(--accent); border-color: var(--text); }
 #asof-view::-webkit-scrollbar { display: none; }
 .time .later { color: var(--accent-ink); font-size: 12px; }
-footer { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 0 32px 12px; color: var(--muted); font-size: 11px; letter-spacing: .02em; }
-footer a { color: inherit; }
-#credits { position: relative; }
-#credits summary { cursor: pointer; text-transform: uppercase; letter-spacing: var(--track); }
-#credits p { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); width: min(460px, 90vw); margin: 0; padding: 12px 16px; background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow-pop); letter-spacing: 0; z-index: 10; }
 /* First run: three choices. Demo patients: a banner that always says the data is synthetic, and a floating intro. */
 #first-run { width: min(560px, 94vw); }
 #first-run h2 { margin: 0; } #first-run h3 { margin: 0; font-size: 15px; }
@@ -71,10 +66,9 @@ footer a { color: inherit; }
 #demo-switch { width: min(520px, 94vw); }
 #demo-switch .buttons { display: grid; gap: 8px; margin: 10px 0; }
 @media (max-width: 1100px) { #bar { padding-right: 32px; } }
-@media (max-width: 720px) { header, main, #bar, footer { padding-left: 16px; padding-right: 16px; } html, body { height: auto; min-height: 100%; } main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 58vh auto; } footer { padding-bottom: 68px; } #bar { grid-template-columns: 1fr; justify-items: center; } .time { grid-column: 1; width: 100%; } footer { flex-wrap: wrap; } }
+@media (max-width: 720px) { header, main, #bar { padding-left: 16px; padding-right: 16px; } html, body { height: auto; min-height: 100%; } main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 58vh auto; } #bar { grid-template-columns: 1fr; justify-items: center; padding-bottom: 76px; } .time { grid-column: 1; width: 100%; } }
 /* Motion: views cross-fade; inner panes, the search list and notices arrive from their trigger. */
 main:not([hidden]), #dashboards:not([hidden]) { animation: fade-in var(--dur-fast) var(--ease); }
 #right > [role=tabpanel]:not([hidden]) { animation: arrive var(--dur-fast) var(--ease); }
 #search-results:not([hidden]) { animation: arrive var(--dur-fast) var(--ease); transform-origin: top; }
 #flash:not([hidden]) { animation: arrive var(--dur-slow) var(--ease); }
-#credits[open] p { animation: arrive var(--dur-fast) var(--ease); }

@@ -1,7 +1,5 @@
 #view { position: relative; min-height: 0; overflow: hidden; background: var(--bg); }
 #view canvas { display: block; }
-#view .heading { white-space: nowrap; position: absolute; top: 18px; left: 84px; pointer-events: none; }
-#view .heading .muted { font-size: 12px; margin-top: 2px; }
 #systems { position: absolute; top: 18px; left: 14px; z-index: 2; display: block; }
 #systems .rail { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; width: 60px; background: none; box-shadow: none; border-radius: var(--radius); color: var(--muted); font-size: 11px; }
 #systems .rail:hover, #systems .rail[aria-expanded=true] { color: var(--accent-ink); }
@@ -28,11 +26,11 @@
    body.js), so there are no seams between the header, the right pane and the bars. Two passes make the blur build up:
    a light one that starts well inside the pane (::before), then the full blur with the page colour (::after).
    Layers by z-index: canvas 0, glass 1, panes 2, the body pane's own overlays 3, header 4. */
-#view canvas { position: relative; z-index: 0; } #view .heading, #status, #tint { z-index: 3; } #systems { z-index: 3; }
+#view canvas { position: relative; z-index: 0; } #status, #tint { z-index: 3; } #systems { z-index: 3; }
 @media (min-width: 721px) {
   #view { overflow: visible; background: none; }
   #view canvas { position: fixed; left: 0; top: 0; }
-  header, main > #right, #dashboards, #bar, footer { position: relative; z-index: 2; }
+  header, main > #right, #dashboards, #bar { position: relative; z-index: 2; }
   header { z-index: 4; } /* its search results drop over the panes below */
   body::before, body::after { content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none; -webkit-mask-image: var(--hole); mask-image: var(--hole); -webkit-mask-composite: source-over; mask-composite: add; }
   /* Each mask is two ramps, across and down; where both are clear is the hole. */

@@ -94,8 +94,12 @@ ul.rows .chips { margin-top: 2px; } ul.rows .chips .outcome { font-weight: norma
 /* Phones: the page scrolls, so the graph gets a fixed height and the details flow below it. */
 @media (max-width: 720px) { #graph-pane { grid-template-rows: auto 320px auto auto; } #details, #explore-pane { overflow: visible; } }
 /* A newly selected node: the centre lands first, then its neighbours and links fade in outward, in order. */
-#graph svg.fresh .nb, #graph svg.fresh .edge, #graph svg.fresh .edge-sign, #graph svg.fresh .edge-label { animation: fade-in var(--dur-slow) var(--ease) backwards; animation-delay: calc(60ms + var(--i, 0) * 18ms); }
-#graph svg.fresh .centre { animation: fade-in var(--dur-fast) var(--ease); }
+#graph svg.fresh .nb, #graph svg.fresh .edge, #graph svg.fresh .edge-sign, #graph svg.fresh .edge-label { animation: fade-in var(--dur-slow) var(--ease) backwards; animation-delay: calc(var(--t0, 0ms) + 60ms + var(--i, 0) * 18ms); }
+#graph svg.fresh .centre { animation: fade-in var(--dur-fast) var(--ease) var(--t0, 0ms); }
+/* a pan to a clicked neighbour (graph.js): that node is already there, so it does not fade; the copy of the old
+   drawing is not interactive */
+#graph svg.fresh .moved { animation: none; }
+#graph svg .ghost { pointer-events: none; } #graph svg .ghost * { animation: none; }
 :is(#graph, .chain) .pill { transition: fill var(--dur-quick) var(--ease), stroke var(--dur-quick) var(--ease); }
 :is(#graph, .chain) .nb:hover .pill { fill: var(--raised); }
 .pane-head p, .value-block { animation: fade-in var(--dur-fast) var(--ease); }

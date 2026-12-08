@@ -119,7 +119,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       .then((part) => select(part.structure.id, 'body'), (err) => console.warn(err.message));
   });
 
-  let selected = [], overlays = [], request = 0, subtitle = () => {};
+  let selected = [], overlays = [], request = 0;
   // Glide the camera to a new framing (ease-out), so the eye follows from the whole body to the organ. A newer
   // flight or the user grabbing the model replaces it; with reduced motion it jumps.
   let flight = 0;
@@ -157,7 +157,6 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     clear();
     selected = [...new Set(ids)].map((i) => meshes.get(i)).filter(Boolean);
     applyTint(); // the date's tint steps aside while something is selected
-    subtitle();
     if (!selected.length) return render();
     const focus = new THREE.Box3();
     for (const m of selected) {
@@ -282,12 +281,6 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     label.append(toggle, swatch, `${system} (${counts[system]})`);
     list.append(label);
   }
-  // Heading: the current selection (or the systems still showing) under "Your body".
-  const head = el('div', null, 'heading'), sub = el('div', null, 'muted');
-  head.append(el('div', 'Your body', 'label'), sub);
-  container.append(head);
-  subtitle = () => { sub.textContent = selected[0]?.userData.part.name ?? 'Click an organ'; };
-  subtitle();
   applyTint();
   if (selection.id) show([selection.id], 'load');
 }
