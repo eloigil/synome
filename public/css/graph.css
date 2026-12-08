@@ -137,3 +137,6 @@ ul.rows .chips { margin-top: 2px; } ul.rows .chips .outcome { font-weight: norma
 .pane-head .hops:hover { color: var(--text); }
 #graph .edge.second { stroke-opacity: .32; }
 #graph .nb.second .pt { fill: var(--muted); }
+/* the web zooms and pans: drag the background, wheel or pinch to zoom, double click to fit */
+#graph { overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+#graph.panning { cursor: grabbing; }

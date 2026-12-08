@@ -191,6 +191,31 @@ export function showGraph(svgBox, legend, details) {
   // 1 hop: the node's neighbours. 2 hops: fewer neighbours, each with a few of its own neighbours in an outer column
   // (their neighbourhoods are fetched in load). The count beside the heading switches between the two.
   let hops = 1;
+  // Zoom and pan: the web is drawn in its own coordinates under one transform. The wheel (or a pinch) zooms about the
+  // pointer, dragging the background pans, a double click on the background fits it again.
+  const zoom = { k: 1, x: 0, y: 0 };
+  let userZoom = false;
+  const applyZoom = (g = svgBox.querySelector('g.zoom')) => g?.setAttribute('transform', `translate(${zoom.x},${zoom.y}) scale(${zoom.k})`);
+  const onNode = (e) => e.target.closest?.('.nb, .centre');
+  svgBox.addEventListener('wheel', (e) => {
+    if (!last) return;
+    e.preventDefault();
+    const r = svgBox.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    const k = Math.max(0.3, Math.min(2.5, zoom.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))));
+    zoom.x = px - ((px - zoom.x) * k) / zoom.k; zoom.y = py - ((py - zoom.y) * k) / zoom.k; zoom.k = k;
+    userZoom = true;
+    applyZoom();
+  }, { passive: false });
+  let drag = null;
+  svgBox.addEventListener('pointerdown', (e) => {
+    if (!last || e.button || onNode(e)) return;
+    drag = { x: e.clientX - zoom.x, y: e.clientY - zoom.y };
+    svgBox.setPointerCapture(e.pointerId);
+    svgBox.classList.add('panning');
+  });
+  svgBox.addEventListener('pointermove', (e) => { if (drag) { zoom.x = e.clientX - drag.x; zoom.y = e.clientY - drag.y; userZoom = true; applyZoom(); } });
+  for (const t of ['pointerup', 'pointercancel']) svgBox.addEventListener(t, () => { drag = null; svgBox.classList.remove('panning'); });
+  svgBox.addEventListener('dblclick', (e) => { if (last && !onNode(e)) { userZoom = false; draw(last); } });
   const HOP2 = 8; // first-ring slots drawn at 2 hops
   const hopBtn = el('button', '', 'link hops');
   hopBtn.type = 'button';
@@ -217,10 +242,10 @@ export function showGraph(svgBox, legend, details) {
     hopBtn.textContent = two ? '2 hops' : '1 hop';
     hopBtn.title = two ? 'Back to 1 hop' : 'Show 2 hops: the neighbours of these neighbours';
     sub.replaceChildren(`${nameOf(node)} · `, hopBtn);
-    // Pills sit in two columns (right then left) so they stack without overlapping; their width follows the pane.
-    // At 2 hops there are four columns besides the centre, so the pills are narrower and the first ring sits closer in.
-    const maxPill = two ? Math.min(180, Math.max(96, W * 0.17)) : Math.min(260, Math.max(110, W * 0.3)), chars = Math.floor((maxPill - 40) / CW);
-    const CX = W / 2, CY = H / 2, OX = W / 2 - maxPill / 2 - 8, RX = two ? W * 0.22 : OX, RY = Math.max(H / 2 - 30, 60);
+    // The graph is a web round the centre, laid out in its own coordinates (the centre at 0,0) at a readable size, not
+    // squeezed into the pane: the view zooms and pans over it (zoom, below).
+    const maxPill = two ? 150 : 176, chars = Math.floor((maxPill - 40) / CW);
+    const CX = 0, CY = 0;
     const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Neighbourhood of ${nameOf(node)}` });
     const defs = svg('defs', {}, root);
     pillDefs(defs, 'pill-shadow');
@@ -229,7 +254,7 @@ export function showGraph(svgBox, legend, details) {
     // way and fades out. Nothing else changes place. The pane often resizes right after (the legend rewraps), which
     // redraws: that drawing picks the motion up where it was (elapsed) instead of cutting it.
     const changed = node.id !== drawnId;
-    if (changed) { freshAt = performance.now(); freshFrom = placed.get(node.id) ?? null; }
+    if (changed) { freshAt = performance.now(); freshFrom = placed.has(node.id) ? { at: placed.get(node.id), old: { ...zoom } } : null; }
     const elapsed = performance.now() - freshAt, entering = elapsed < 900;
     const was = entering && !matchMedia('(prefers-reduced-motion: reduce)').matches ? freshFrom : null;
     const now = new Map();
@@ -240,29 +265,64 @@ export function showGraph(svgBox, legend, details) {
       const arrow = svg('marker', { id: `arrow${kind && '-' + kind}`, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
       svg('path', { d: 'M0,0 L10,5 L0,10 z', class: `edge-head ${kind}` }, arrow);
     }
-    const view = svg('g', {}, root), edges = svg('g', {}, view), nodes = svg('g', {}, view);
+    const zoomG = svg('g', { class: 'zoom' }, root), view = svg('g', { class: 'view' }, zoomG), edges = svg('g', {}, view), nodes = svg('g', {}, view);
 
-    // Pills are 26 px high, so each column holds about one per 30 px; a hub draws fewer neighbours per group. With
-    // more than 6 groups the group names are left to the tooltips and the details list.
-    const slots = slotsOf(groups, two ? HOP2 : Math.max(8, Math.min(28, Math.floor(RY / 7.5))));
+    // A hub draws fewer neighbours per group. With more than 6 groups the group names are left to the tooltips and
+    // the details list.
+    const slots = slotsOf(groups, two ? HOP2 : 16);
     const nameGroups = groups.length <= 6 && !two;
     const seen = new Set([node.labels[0]]);
     const isAi = isAiAdded;
     let anyAi = isAi(node.properties);
-    const cname = short(nameOf(node), two ? 12 : 22), cw = pw(cname, 1.1), ch = 32;
-    const half = Math.ceil(slots.length / 2);
+    const cname = short(nameOf(node), 22), cw = pw(cname, 1.1), ch = 32;
+    // Layout. First ring: evenly round the centre, on two alternating radii when crowded. Second ring (2 hops): each
+    // node's own neighbours, not yet drawn, fanned out beyond it. The web is wider than tall because pills are. Then
+    // whatever still overlaps is pushed outward until nothing does.
+    const N = slots.length, R1 = Math.max(118, N * 13);
     slots.forEach((s, i) => {
-      const right = i < half, k = right ? i : i - half, m = right ? half : slots.length - half;
-      const tt = right ? -1 + (2 * (k + 0.5)) / m : 1 - (2 * (k + 0.5)) / m;
-      const x = CX + (right ? 1 : -1) * RX * (0.55 + 0.45 * Math.sqrt(1 - tt * tt)), y = CY + tt * RY * (m > 1 ? 1 : 0);
-      const label = s.more ? short(`+${s.more} more (${groupName(s.g)})`, chars) : short(nameOf(s.n), chars);
-      const w = Math.min(maxPill, pw(label));
-      Object.assign(s, { x, y, w, right });
-      // Edges are gently curved, from the centre pill's edge to the neighbour pill's edge.
+      s.a = -Math.PI / 2 + (2 * Math.PI * (i + 0.5)) / N;
+      s.r = R1 * (N > 8 && i % 2 ? 1.34 : 1);
+      s.label = s.more ? short(`+${s.more} more (${groupName(s.g)})`, chars) : short(nameOf(s.n), chars);
+      s.w = Math.min(maxPill, pw(s.label)); s.h = 26;
+    });
+    const kids = [];
+    if (two) {
+      const used = new Set([node.id, ...slots.filter((s) => s.n).map((s) => s.n.id)]);
+      const parents = slots.filter((s) => s.n), each = Math.max(2, Math.min(4, Math.floor(24 / Math.max(parents.length, 1))));
+      const span = Math.min(((2 * Math.PI) / N) * 0.9, 1);
+      for (const p of parents) {
+        const mine = [];
+        for (const g of data.second.get(p.n.id)?.groups ?? []) for (const n of g.nodes) {
+          if (mine.length >= each || used.has(n.id)) continue;
+          used.add(n.id); mine.push({ p, g, n });
+        }
+        mine.forEach((k, j) => {
+          k.a = p.a + (mine.length > 1 ? (j / (mine.length - 1) - 0.5) * span : 0);
+          k.r = p.r + 120 + (j % 2) * 36;
+          k.label = short(nameOf(k.n), chars);
+          k.w = Math.min(maxPill, pw(k.label)); k.h = 22;
+        });
+        kids.push(...mine);
+      }
+    }
+    const all = [...slots, ...kids];
+    const put = (o) => { o.x = Math.cos(o.a) * o.r * 1.45; o.y = Math.sin(o.a) * o.r * 0.72; };
+    all.forEach(put);
+    const touch = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 12 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 8;
+    const mid = { x: 0, y: 0, w: cw, h: ch, r: -1 };
+    for (let pass = 0, moved = true; moved && pass < 60; pass++) {
+      moved = false;
+      for (let i = 0; i < all.length; i++) for (const b of [mid, ...all.slice(0, i)]) if (touch(all[i], b)) {
+        const o = all[i].r >= b.r ? all[i] : b; // the outer one gives way
+        o.r += 14; put(o); moved = true;
+      }
+    }
+    slots.forEach((s, i) => {
+      const { x, y, w, label } = s;
+      // Edges are straight, from the centre pill's edge to the neighbour pill's edge.
       const [x0, y0] = edgePt(CX, CY, cw / 2 + 3, ch / 2 + 3, x, y), [x1, y1] = edgePt(x, y, w / 2 + 4, 17, CX, CY);
       const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
-      const [qx, qy] = [(x0 + x1) / 2 + nx * len * 0.1, (y0 + y1) / 2 + ny * len * 0.1];
-      const line = svg('path', { d: `M${x0},${y0} Q${qx},${qy} ${x1},${y1}`, fill: 'none' }, edges);
+      const line = svg('path', { d: `M${x0},${y0} L${x1},${y1}`, fill: 'none' }, edges);
       const sign = SIGN[s.g.type];
       line.setAttribute('class', sign ? `edge ${sign}` : 'edge');
       line.style.setProperty('--i', i);
@@ -277,7 +337,7 @@ export function showGraph(svgBox, legend, details) {
         return rel;
       };
       tips(hit, () => [relation(), s.n?.how, s.n?.aiLink && 'AI-added link'], line);
-      const mx = 0.25 * x0 + 0.5 * qx + 0.25 * x1, my = 0.25 * y0 + 0.5 * qy + 0.25 * y1;
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
       // "+" / "−" beside a causal edge (the title carries the words; "lowers" is also dashed).
       if (sign && !s.more) svg('text', { x: mx + nx * 11, y: my + ny * 11 + 5, class: `edge-sign ${sign}`, 'text-anchor': 'middle' }, edges).textContent = SIGNS[sign];
       const g = svg('g', { class: 'nb', transform: `translate(${x},${y})`, style: `--i:${i}` }, nodes);
@@ -300,74 +360,72 @@ export function showGraph(svgBox, legend, details) {
       if (nameGroups && !sign && slots.findIndex((t) => t.g === s.g) === i) svg('text', { x: mx - nx * 10, y: my - ny * 10 + 3, class: 'edge-label', 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
     });
 
-    // The second ring: each first-ring node's own neighbours (not yet drawn) in the outer column on its side, in the
-    // same order top to bottom as their parents. Each side shares its column's height between the parents.
-    if (two) {
-      const used = new Set([node.id, ...slots.filter((s) => s.n).map((s) => s.n.id)]);
-      const room = Math.max(2, Math.floor((2 * RY + 26) / 28));
-      for (const right of [true, false]) {
-        const parents = slots.filter((s) => s.n && s.right === right).sort((a, b) => a.y - b.y);
-        const each = Math.max(1, Math.floor(room / Math.max(parents.length, 1)));
-        const kids = [];
-        for (const p of parents) {
-          let k = 0;
-          for (const g of data.second.get(p.n.id)?.groups ?? []) for (const n of g.nodes) {
-            if (k >= each || kids.length >= room || used.has(n.id)) continue;
-            used.add(n.id); kids.push({ p, g, n }); k++;
-          }
-        }
-        kids.forEach(({ p, g, n }, j) => {
-          const x = CX + (right ? 1 : -1) * OX, y = CY + (kids.length > 1 ? -1 + (2 * (j + 0.5)) / kids.length : 0) * RY;
-          const label = short(nameOf(n), chars), w = Math.min(maxPill, pw(label));
-          const [x0, y0] = edgePt(p.x, p.y, p.w / 2 + 3, 16, x, y), [x1, y1] = edgePt(x, y, w / 2 + 4, 14, p.x, p.y);
-          const sign = SIGN[g.type];
-          const line = svg('path', { d: `M${x0},${y0} L${x1},${y1}`, fill: 'none', class: `edge second${sign ? ' ' + sign : ''}` }, edges);
-          line.style.setProperty('--i', slots.length + j);
-          line.setAttribute(sign && !g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
-          const relation = () => { const rel = el('div'); rel.append(el('b', nameOf(p.n)), ` · ${groupName(g)} · `, el('b', nameOf(n))); return rel; };
-          tips(svg('path', { d: line.getAttribute('d'), class: 'edge-hit' }, edges), () => [relation(), n.how, n.aiLink && 'AI-added link'], line);
-          const kg = svg('g', { class: 'nb second', transform: `translate(${x},${y})`, style: `--i:${slots.length + j}` }, nodes);
-          const lab = n.labels[0] ?? 'Node';
-          seen.add(lab);
-          pill(kg, label, w, { type: lab, h: 22, cls: n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
-          if (n.ai || n.aiLink) anyAi = true;
-          if (n.aiLink) line.classList.add('ai-link');
-          tips(kg, () => [el('b', nameOf(n)), `${n.labels.join(', ')}${n.ai ? ' · AI-added' : ''}`, relation(), n.how, n.aiLink && 'AI-added link']);
-          clickable(kg, () => select(n.id, 'graph'), `${nameOf(p.n)}, ${groupName(g)}: ${nameOf(n)}`);
-          now.set(n.id, [x, y]);
-        });
-      }
-    }
+    // The second ring, drawn lighter: a straight link from each first-ring node to each of its own neighbours.
+    kids.forEach(({ p, g, n, x, y, w, label }, j) => {
+      const [x0, y0] = edgePt(p.x, p.y, p.w / 2 + 3, 16, x, y), [x1, y1] = edgePt(x, y, w / 2 + 4, 14, p.x, p.y);
+      const sign = SIGN[g.type];
+      const line = svg('path', { d: `M${x0},${y0} L${x1},${y1}`, fill: 'none', class: `edge second${sign ? ' ' + sign : ''}` }, edges);
+      line.style.setProperty('--i', slots.length + j);
+      line.setAttribute(sign && !g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
+      const relation = () => { const rel = el('div'); rel.append(el('b', nameOf(p.n)), ` · ${groupName(g)} · `, el('b', nameOf(n))); return rel; };
+      tips(svg('path', { d: line.getAttribute('d'), class: 'edge-hit' }, edges), () => [relation(), n.how, n.aiLink && 'AI-added link'], line);
+      const kg = svg('g', { class: 'nb second', transform: `translate(${x},${y})`, style: `--i:${slots.length + j}` }, nodes);
+      const lab = n.labels[0] ?? 'Node';
+      seen.add(lab);
+      pill(kg, label, w, { type: lab, h: 22, cls: n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
+      if (n.ai || n.aiLink) anyAi = true;
+      if (n.aiLink) line.classList.add('ai-link');
+      tips(kg, () => [el('b', nameOf(n)), `${n.labels.join(', ')}${n.ai ? ' · AI-added' : ''}`, relation(), n.how, n.aiLink && 'AI-added link']);
+      clickable(kg, () => select(n.id, 'graph'), `${nameOf(p.n)}, ${groupName(g)}: ${nameOf(n)}`);
+      now.set(n.id, [x, y]);
+    });
 
     const c = svg('g', { class: 'centre', transform: `translate(${CX},${CY})` }, nodes);
     pill(c, cname, cw, { type: node.labels[0] ?? 'Node', h: ch, k: 1.1, cls: isAi(node.properties) ? 'ai-node' : '', shadow: 'pill-shadow' });
     tips(c, () => [el('b', nameOf(node)), `${node.labels.join(', ')}${isAi(node.properties) ? ' · AI-added' : ''}`]);
     now.set(node.id, [CX, CY]);
     placed = now;
+    // The view. Until the person zooms or pans, each drawing is fitted to the pane: never enlarged, and never below
+    // 72% (text must stay readable; a big web then runs past the pane, to be panned). After that their zoom is kept
+    // and a new centre is brought to the middle.
+    if (!userZoom) {
+      const xs = [-cw / 2, cw / 2, ...all.flatMap((o) => [o.x - o.w / 2, o.x + o.w / 2])], ys = [-20, 20, ...all.flatMap((o) => [o.y - 16, o.y + 16])];
+      const [xa, xb, ya, yb] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const fit = Math.min(1, (W - 20) / (xb - xa), (H - 20) / (yb - ya));
+      zoom.k = Math.max(0.72, fit);
+      // What fits is centred as a whole; what does not is centred on its centre node.
+      zoom.x = W / 2 - (fit >= 0.72 ? (zoom.k * (xa + xb)) / 2 : 0); zoom.y = H / 2 - (fit >= 0.72 ? (zoom.k * (ya + yb)) / 2 : 0);
+    } else if (entering) { zoom.x = W / 2; zoom.y = H / 2; } // also the redraw when the pane resizes just after
+    applyZoom(zoomG);
     if (was) {
-      const dx = was[0] - CX, dy = was[1] - CY, old = svgBox.querySelector('svg > g:not(.ghost)');
+      // was: { at: where the new centre sat in the old drawing, old: the old drawing's zoom }. The new drawing starts
+      // shifted (d) so the node is exactly where it was on screen; the copy of the old drawing starts exactly where
+      // the old drawing was (o, scaled by r) and ends with that node on the new centre.
+      const { at, old } = was, k = zoom.k, r = old.k / k;
+      const o = [(old.x - zoom.x) / k, (old.y - zoom.y) / k], d = [o[0] + r * at[0], o[1] + r * at[1]];
+      const prev = svgBox.querySelector('g.view');
       root.classList.add('pan');
       c.classList.add('moved');
-      view.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], PAN).currentTime = elapsed;
+      view.animate([{ transform: `translate(${d[0]}px,${d[1]}px)` }, { transform: 'none' }], PAN).currentTime = elapsed;
       const fade = (ghost) => {
-        const a = ghost.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${-dx}px,${-dy}px)`, opacity: 0 }], { ...PAN, duration: 360 });
+        const a = ghost.animate([{ transform: `translate(${o[0]}px,${o[1]}px) scale(${r})`, opacity: 1 }, { transform: `translate(${-r * at[0]}px,${-r * at[1]}px) scale(${r})`, opacity: 0 }], { ...PAN, duration: 360 });
         a.currentTime = elapsed;
         a.finished.then(() => ghost.remove(), () => {}); // rejected when a redraw moved it: that redraw fades it again
       };
       // A redraw mid-pan keeps the copy that is still fading. Moving it cancels its animation, so it is started again
       // at the same point.
       const fading = !changed && svgBox.querySelector('.ghost');
-      if (fading) { root.insertBefore(fading, view); fade(fading); }
-      if (changed && old) {
-        const ghost = old.cloneNode(true);
+      if (fading) { zoomG.insertBefore(fading, view); fade(fading); }
+      if (changed && prev) {
+        const ghost = prev.cloneNode(true);
         ghost.setAttribute('class', 'ghost');
         ghost.setAttribute('aria-hidden', 'true');
         for (const n of ghost.querySelectorAll('[tabindex]')) n.removeAttribute('tabindex');
-        root.insertBefore(ghost, view);
+        zoomG.insertBefore(ghost, view);
         fade(ghost);
       }
     }
-    if (!slots.length) svg('text', { x: CX, y: CY - 50, 'text-anchor': 'middle', class: 'edge-label' }, root).textContent = 'No relationships';
+    if (!slots.length) svg('text', { x: 0, y: -50, 'text-anchor': 'middle', class: 'edge-label' }, view).textContent = 'No relationships';
     tip.hidden = true; // the edge under the pointer is gone
     svgBox.replaceChildren(root);
 
