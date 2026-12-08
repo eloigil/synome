@@ -124,3 +124,11 @@ ul.rows .chips { margin-top: 2px; } ul.rows .chips .outcome { font-weight: norma
 .node-actions-panel .grow-controls input[type=text] { flex: 1 1 100%; width: auto; margin: 0; padding: 8px 12px; background: var(--raised); }
 .node-actions-panel .grow-controls label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .node-actions-panel .grow-controls p { flex-basis: 100%; margin: 2px 0 0; max-width: 68ch; line-height: 1.45; }
+/* edges: a wide invisible stroke to hover, a tooltip naming the relation, and the hovered line drawn stronger */
+#graph .edge-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; }
+#graph .edge { transition: stroke-opacity var(--dur-quick) var(--ease), stroke-width var(--dur-quick) var(--ease); }
+#graph .edge.hover { stroke-opacity: 1; stroke-width: 1.8; }
+.edge-tip { position: fixed; z-index: 30; }
+.edge-tip[hidden] { display: none; }
+.edge-tip b { font-size: 12px; font-weight: 600; }
+#graph .edge-sign, #graph .edge-label { pointer-events: none; }

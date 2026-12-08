@@ -170,6 +170,22 @@ export function showGraph(svgBox, legend, details) {
   }
 
   // Drawn at the pane's pixel size (text stays readable), and again when the pane resizes.
+  // One tooltip for the edges: hovering a link says how its two nodes relate. It follows the pointer.
+  const tip = el('div', null, 'chart-tip edge-tip');
+  tip.hidden = true;
+  document.body.append(tip);
+  // tips(target, lines): show these lines (nodes or strings; falsy ones are skipped) while the pointer is on target.
+  const tips = (target, lines, line = null) => {
+    target.addEventListener('pointerenter', (e) => {
+      tip.replaceChildren(...lines().filter(Boolean).map((l) => (typeof l === 'string' ? el('div', l, 'muted') : l)));
+      tip.hidden = false;
+      line?.classList.add('hover');
+      tipAt(e);
+    });
+    target.addEventListener('pointermove', tipAt);
+    target.addEventListener('pointerleave', () => { tip.hidden = true; line?.classList.remove('hover'); });
+  };
+  const tipAt = (e) => { tip.style.left = `${Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${e.clientY + 16}px`; };
   let last = null, drawnId = null, placed = new Map(); // placed: node id -> [x, y] in the last drawing
   let freshAt = 0, freshFrom = null; // when the centre last changed, and where the new centre was just before
   new ResizeObserver(() => last && draw(last)).observe(svgBox);
@@ -211,8 +227,10 @@ export function showGraph(svgBox, legend, details) {
     const nameGroups = groups.length <= 6;
     const slots = [];
     for (const g of groups) {
-      g.nodes.slice(0, per).forEach((n) => slots.push({ g, n }));
-      if (g.total > Math.min(per, g.nodes.length)) slots.push({ g, more: g.total - Math.min(per, g.nodes.length) });
+      // A group one over its share shows that last node itself: "+1 more" would take the same slot and say less.
+      const shown = g.total === per + 1 && g.nodes.length > per ? per + 1 : Math.min(per, g.nodes.length);
+      g.nodes.slice(0, shown).forEach((n) => slots.push({ g, n }));
+      if (g.total > shown) slots.push({ g, more: g.total - shown });
     }
     const seen = new Set([node.labels[0]]);
     const isAi = isAiAdded;
@@ -235,6 +253,15 @@ export function showGraph(svgBox, legend, details) {
       line.style.setProperty('--i', i);
       // Causal links point the true way (an incoming "Raised by" points at the centre); others point outward.
       if (!s.more) line.setAttribute(sign && !s.g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
+      // A wide, invisible copy of the edge catches the pointer (the line itself is 1 px).
+      const hit = svg('path', { d: line.getAttribute('d'), class: 'edge-hit' }, edges);
+      // Read outward from the centre: "Fatigue · Raised by · Anaemia".
+      const relation = () => {
+        const rel = el('div');
+        rel.append(el('b', nameOf(node)), ` · ${groupName(s.g)} · `, el('b', s.more ? `${s.more} more` : nameOf(s.n)));
+        return rel;
+      };
+      tips(hit, () => [relation(), s.n?.how, s.n?.aiLink && 'AI-added link'], line);
       const mx = 0.25 * x0 + 0.5 * qx + 0.25 * x1, my = 0.25 * y0 + 0.5 * qy + 0.25 * y1;
       // "+" / "−" beside a causal edge (the title carries the words; "lowers" is also dashed).
       if (sign && !s.more) svg('text', { x: mx + nx * 11, y: my + ny * 11 + 5, class: `edge-sign ${sign}`, 'text-anchor': 'middle' }, edges).textContent = SIGNS[sign];
@@ -242,13 +269,15 @@ export function showGraph(svgBox, legend, details) {
       if (s.more) {
         pill(g, label, w, { cls: 'more', shadow: 'pill-shadow' });
         clickable(g, () => showGroup(s.g), `Show all ${s.g.total}: ${groupName(s.g)}`);
+        tips(g, () => [el('b', `${s.more} more`), `${groupName(s.g)}: click to list all ${s.g.total}`]);
       } else {
         const lab = s.n.labels[0] ?? 'Node';
         seen.add(lab);
         pill(g, label, w, { type: lab, cls: s.n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
         if (s.n.ai || s.n.aiLink) anyAi = true;
         if (s.n.aiLink) line.classList.add('ai-link');
-        svg('title', {}, g).textContent = `${nameOf(s.n)} (${s.n.labels.join(', ')}${s.n.ai ? ', AI-added' : ''}): ${groupName(s.g)}${s.n.aiLink ? ' (AI-added link)' : ''}${s.n.how ? `\n${s.n.how}` : ''}`;
+        // The node's full name and type, then how it relates to the centre.
+        tips(g, () => [el('b', nameOf(s.n)), `${s.n.labels.join(', ')}${s.n.ai ? ' · AI-added' : ''}`, relation(), s.n.how, s.n.aiLink && 'AI-added link']);
         clickable(g, () => select(s.n.id, 'graph'), `${groupName(s.g)}: ${nameOf(s.n)}`);
         now.set(s.n.id, [x, y]);
       }
@@ -258,6 +287,7 @@ export function showGraph(svgBox, legend, details) {
 
     const c = svg('g', { class: 'centre', transform: `translate(${CX},${CY})` }, nodes);
     pill(c, cname, cw, { type: node.labels[0] ?? 'Node', h: ch, k: 1.1, cls: isAi(node.properties) ? 'ai-node' : '', shadow: 'pill-shadow' });
+    tips(c, () => [el('b', nameOf(node)), `${node.labels.join(', ')}${isAi(node.properties) ? ' · AI-added' : ''}`]);
     now.set(node.id, [CX, CY]);
     placed = now;
     if (was) {
@@ -284,6 +314,7 @@ export function showGraph(svgBox, legend, details) {
       }
     }
     if (!slots.length) svg('text', { x: CX, y: CY - 50, 'text-anchor': 'middle', class: 'edge-label' }, root).textContent = 'No relationships';
+    tip.hidden = true; // the edge under the pointer is gone
     svgBox.replaceChildren(root);
 
     legend.replaceChildren(...[...seen].sort().map((l) => {
