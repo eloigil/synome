@@ -188,16 +188,39 @@ export function showGraph(svgBox, legend, details) {
   const tipAt = (e) => { tip.style.left = `${Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${e.clientY + 16}px`; };
   let last = null, drawnId = null, placed = new Map(); // placed: node id -> [x, y] in the last drawing
   let freshAt = 0, freshFrom = null; // when the centre last changed, and where the new centre was just before
+  // 1 hop: the node's neighbours. 2 hops: fewer neighbours, each with a few of its own neighbours in an outer column
+  // (their neighbourhoods are fetched in load). The count beside the heading switches between the two.
+  let hops = 1;
+  const HOP2 = 8; // first-ring slots drawn at 2 hops
+  const hopBtn = el('button', '', 'link hops');
+  hopBtn.type = 'button';
+  hopBtn.addEventListener('click', () => { hops = 3 - hops; drawnId = null; load(current); }); // drawnId: the new drawing fades in
+  // One slot per drawn neighbour and per "+k more"; groups take neighbouring slots.
+  const slotsOf = (groups, budget) => {
+    const per = Math.max(1, Math.min(PER_GROUP, Math.floor(budget / Math.max(groups.length, 1))));
+    const slots = [];
+    for (const g of groups) {
+      // A group one over its share shows that last node itself: "+1 more" would take the same slot and say less.
+      const shown = g.total === per + 1 && g.nodes.length > per ? per + 1 : Math.min(per, g.nodes.length);
+      g.nodes.slice(0, shown).forEach((n) => slots.push({ g, n }));
+      if (g.total > shown) slots.push({ g, more: g.total - shown });
+    }
+    return slots;
+  };
   new ResizeObserver(() => last && draw(last)).observe(svgBox);
 
   function draw(data) {
     last = data;
     const { node, groups } = data;
     const W = Math.max(svgBox.clientWidth, 320), H = Math.max(svgBox.clientHeight, 240);
-    sub.textContent = `${nameOf(node)} · 1 hop`;
+    const two = hops === 2 && data.second;
+    hopBtn.textContent = two ? '2 hops' : '1 hop';
+    hopBtn.title = two ? 'Back to 1 hop' : 'Show 2 hops: the neighbours of these neighbours';
+    sub.replaceChildren(`${nameOf(node)} · `, hopBtn);
     // Pills sit in two columns (right then left) so they stack without overlapping; their width follows the pane.
-    const maxPill = Math.min(260, Math.max(110, W * 0.3)), chars = Math.floor((maxPill - 40) / CW);
-    const CX = W / 2, CY = H / 2, RX = W / 2 - maxPill / 2 - 8, RY = Math.max(H / 2 - 30, 60);
+    // At 2 hops there are four columns besides the centre, so the pills are narrower and the first ring sits closer in.
+    const maxPill = two ? Math.min(180, Math.max(96, W * 0.17)) : Math.min(260, Math.max(110, W * 0.3)), chars = Math.floor((maxPill - 40) / CW);
+    const CX = W / 2, CY = H / 2, OX = W / 2 - maxPill / 2 - 8, RX = two ? W * 0.22 : OX, RY = Math.max(H / 2 - 30, 60);
     const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Neighbourhood of ${nameOf(node)}` });
     const defs = svg('defs', {}, root);
     pillDefs(defs, 'pill-shadow');
@@ -219,23 +242,14 @@ export function showGraph(svgBox, legend, details) {
     }
     const view = svg('g', {}, root), edges = svg('g', {}, view), nodes = svg('g', {}, view);
 
-    // One slot per drawn neighbour and per "+k more"; groups take neighbouring slots. Pills are 26 px high, so each
-    // column holds about one per 30 px; a hub draws fewer neighbours per group. With more than 6 groups the group
-    // names are left to the tooltips and the details list.
-    const budget = Math.max(8, Math.min(28, Math.floor(RY / 7.5)));
-    const per = Math.max(1, Math.min(PER_GROUP, Math.floor(budget / Math.max(groups.length, 1))));
-    const nameGroups = groups.length <= 6;
-    const slots = [];
-    for (const g of groups) {
-      // A group one over its share shows that last node itself: "+1 more" would take the same slot and say less.
-      const shown = g.total === per + 1 && g.nodes.length > per ? per + 1 : Math.min(per, g.nodes.length);
-      g.nodes.slice(0, shown).forEach((n) => slots.push({ g, n }));
-      if (g.total > shown) slots.push({ g, more: g.total - shown });
-    }
+    // Pills are 26 px high, so each column holds about one per 30 px; a hub draws fewer neighbours per group. With
+    // more than 6 groups the group names are left to the tooltips and the details list.
+    const slots = slotsOf(groups, two ? HOP2 : Math.max(8, Math.min(28, Math.floor(RY / 7.5))));
+    const nameGroups = groups.length <= 6 && !two;
     const seen = new Set([node.labels[0]]);
     const isAi = isAiAdded;
     let anyAi = isAi(node.properties);
-    const cname = short(nameOf(node), 22), cw = pw(cname, 1.1), ch = 32;
+    const cname = short(nameOf(node), two ? 12 : 22), cw = pw(cname, 1.1), ch = 32;
     const half = Math.ceil(slots.length / 2);
     slots.forEach((s, i) => {
       const right = i < half, k = right ? i : i - half, m = right ? half : slots.length - half;
@@ -243,6 +257,7 @@ export function showGraph(svgBox, legend, details) {
       const x = CX + (right ? 1 : -1) * RX * (0.55 + 0.45 * Math.sqrt(1 - tt * tt)), y = CY + tt * RY * (m > 1 ? 1 : 0);
       const label = s.more ? short(`+${s.more} more (${groupName(s.g)})`, chars) : short(nameOf(s.n), chars);
       const w = Math.min(maxPill, pw(label));
+      Object.assign(s, { x, y, w, right });
       // Edges are gently curved, from the centre pill's edge to the neighbour pill's edge.
       const [x0, y0] = edgePt(CX, CY, cw / 2 + 3, ch / 2 + 3, x, y), [x1, y1] = edgePt(x, y, w / 2 + 4, 17, CX, CY);
       const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
@@ -284,6 +299,45 @@ export function showGraph(svgBox, legend, details) {
       // Name each unsigned group once, on its first edge (signed ones carry + / − instead).
       if (nameGroups && !sign && slots.findIndex((t) => t.g === s.g) === i) svg('text', { x: mx - nx * 10, y: my - ny * 10 + 3, class: 'edge-label', 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
     });
+
+    // The second ring: each first-ring node's own neighbours (not yet drawn) in the outer column on its side, in the
+    // same order top to bottom as their parents. Each side shares its column's height between the parents.
+    if (two) {
+      const used = new Set([node.id, ...slots.filter((s) => s.n).map((s) => s.n.id)]);
+      const room = Math.max(2, Math.floor((2 * RY + 26) / 28));
+      for (const right of [true, false]) {
+        const parents = slots.filter((s) => s.n && s.right === right).sort((a, b) => a.y - b.y);
+        const each = Math.max(1, Math.floor(room / Math.max(parents.length, 1)));
+        const kids = [];
+        for (const p of parents) {
+          let k = 0;
+          for (const g of data.second.get(p.n.id)?.groups ?? []) for (const n of g.nodes) {
+            if (k >= each || kids.length >= room || used.has(n.id)) continue;
+            used.add(n.id); kids.push({ p, g, n }); k++;
+          }
+        }
+        kids.forEach(({ p, g, n }, j) => {
+          const x = CX + (right ? 1 : -1) * OX, y = CY + (kids.length > 1 ? -1 + (2 * (j + 0.5)) / kids.length : 0) * RY;
+          const label = short(nameOf(n), chars), w = Math.min(maxPill, pw(label));
+          const [x0, y0] = edgePt(p.x, p.y, p.w / 2 + 3, 16, x, y), [x1, y1] = edgePt(x, y, w / 2 + 4, 14, p.x, p.y);
+          const sign = SIGN[g.type];
+          const line = svg('path', { d: `M${x0},${y0} L${x1},${y1}`, fill: 'none', class: `edge second${sign ? ' ' + sign : ''}` }, edges);
+          line.style.setProperty('--i', slots.length + j);
+          line.setAttribute(sign && !g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
+          const relation = () => { const rel = el('div'); rel.append(el('b', nameOf(p.n)), ` · ${groupName(g)} · `, el('b', nameOf(n))); return rel; };
+          tips(svg('path', { d: line.getAttribute('d'), class: 'edge-hit' }, edges), () => [relation(), n.how, n.aiLink && 'AI-added link'], line);
+          const kg = svg('g', { class: 'nb second', transform: `translate(${x},${y})`, style: `--i:${slots.length + j}` }, nodes);
+          const lab = n.labels[0] ?? 'Node';
+          seen.add(lab);
+          pill(kg, label, w, { type: lab, h: 22, cls: n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
+          if (n.ai || n.aiLink) anyAi = true;
+          if (n.aiLink) line.classList.add('ai-link');
+          tips(kg, () => [el('b', nameOf(n)), `${n.labels.join(', ')}${n.ai ? ' · AI-added' : ''}`, relation(), n.how, n.aiLink && 'AI-added link']);
+          clickable(kg, () => select(n.id, 'graph'), `${nameOf(p.n)}, ${groupName(g)}: ${nameOf(n)}`);
+          now.set(n.id, [x, y]);
+        });
+      }
+    }
 
     const c = svg('g', { class: 'centre', transform: `translate(${CX},${CY})` }, nodes);
     pill(c, cname, cw, { type: node.labels[0] ?? 'Node', h: ch, k: 1.1, cls: isAi(node.properties) ? 'ai-node' : '', shadow: 'pill-shadow' });
@@ -588,8 +642,16 @@ export function showGraph(svgBox, legend, details) {
       return;
     }
     try {
-      const [data] = await Promise.all([getJson(`/api/node?id=${encodeURIComponent(id)}&asOf=${asOf.date}`), schemaLabels]);
+      const node1 = (nid) => getJson(`/api/node?id=${encodeURIComponent(nid)}&asOf=${asOf.date}`);
+      const [data] = await Promise.all([node1(id), schemaLabels]);
       if (mine !== request) return;
+      if (hops === 2) {
+        // The neighbourhoods of the first-ring nodes that will be drawn; one that fails just has no second ring.
+        const ids = slotsOf(data.groups, HOP2).filter((s) => s.n).map((s) => s.n.id);
+        const around = await Promise.all(ids.map((nid) => node1(nid).catch(() => null)));
+        if (mine !== request) return;
+        data.second = new Map(ids.map((nid, i) => [nid, around[i]]));
+      }
       draw(data);
       showDetails(data);
     } catch (err) {
