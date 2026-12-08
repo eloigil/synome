@@ -83,14 +83,24 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     requestAnimationFrame(() => { queued = false; renderer.render(scene, camera); });
   };
   controls.addEventListener('change', render);
-  new ResizeObserver(() => {
-    const { clientWidth: w, clientHeight: h } = container;
-    if (!w || !h) return;
-    renderer.setSize(w, h);
-    camera.aspect = w / h;
+  // On a wide screen the canvas covers the whole window, behind the other panes (frosted glass, body.css), so the
+  // model is never cut at the pane's edge. The camera still treats the pane as its view: the view offset renders the
+  // window around it. On a phone (one column, the page scrolls) the canvas is just the pane.
+  const wide = matchMedia('(min-width: 721px)');
+  const resize = () => {
+    const r = container.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const W = wide.matches ? document.documentElement.clientWidth : r.width, H = wide.matches ? innerHeight : r.height;
+    renderer.setSize(W, H);
+    camera.aspect = r.width / r.height;
+    if (wide.matches) camera.setViewOffset(r.width, r.height, -r.left, -r.top, W, H); else camera.clearViewOffset();
+    // Where the glass leaves its hole (body.css).
+    for (const [k, v] of [['--vr', r.right], ['--vt', r.top], ['--vb', r.bottom]]) document.documentElement.style.setProperty(k, `${v}px`);
     camera.updateProjectionMatrix();
     render();
-  }).observe(container);
+  };
+  new ResizeObserver(resize).observe(container);
+  addEventListener('resize', resize);
 
   // A click (not a drag) picks the nearest visible part.
   const raycaster = new THREE.Raycaster();

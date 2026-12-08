@@ -22,3 +22,24 @@
 #systems.open .list { animation: arrive var(--dur-fast) var(--ease); transform-origin: top left; }
 #status { animation: waiting 1.6s ease-in-out infinite; }
 #view canvas { cursor: grab; } #view canvas:active { cursor: grabbing; }
+/* The model is not cut at the pane's edge: on a wide screen its canvas covers the whole window (sized in body.js)
+   and everything outside the body pane is behind one sheet of frosted glass. The sheet is a single layer over the
+   window with a soft-edged hole where the body pane is (--vr, --vt, --vb: the pane's right, top and bottom, set in
+   body.js), so there are no seams between the header, the right pane and the bars. Two passes make the blur build up:
+   a light one that starts well inside the pane (::before), then the full blur with the page colour (::after).
+   Layers by z-index: canvas 0, glass 1, panes 2, the body pane's own overlays 3, header 4. */
+#view canvas { position: relative; z-index: 0; } #view .heading, #status, #tint { z-index: 3; } #systems { z-index: 3; }
+@media (min-width: 721px) {
+  #view { overflow: visible; background: none; }
+  #view canvas { position: fixed; left: 0; top: 0; }
+  header, main > #right, #dashboards, #bar, footer { position: relative; z-index: 2; }
+  header { z-index: 4; } /* its search results drop over the panes below */
+  body::before, body::after { content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none; -webkit-mask-image: var(--hole); mask-image: var(--hole); -webkit-mask-composite: source-over; mask-composite: add; }
+  /* Each mask is two ramps, across and down; where both are clear is the hole. */
+  body::before { -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+    --hole: linear-gradient(90deg, #0000 calc(var(--vr, 50vw) - 200px), #000 calc(var(--vr, 50vw) - 40px)),
+            linear-gradient(#000 calc(var(--vt, 0px) - 30px), #0000 calc(var(--vt, 0px) + 90px), #0000 calc(var(--vb, 100vh) - 130px), #000 calc(var(--vb, 100vh) - 10px)); }
+  body::after { background: color-mix(in srgb, var(--bg) 66%, transparent); -webkit-backdrop-filter: blur(26px); backdrop-filter: blur(26px);
+    --hole: linear-gradient(90deg, #0000 calc(var(--vr, 50vw) - 130px), #000 calc(var(--vr, 50vw) + 20px)),
+            linear-gradient(#000 calc(var(--vt, 0px) - 40px), #0000 calc(var(--vt, 0px) + 50px), #0000 calc(var(--vb, 100vh) - 80px), #000 calc(var(--vb, 100vh) + 20px)); }
+}
