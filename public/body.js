@@ -22,6 +22,9 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   // atlas has URLs relative to its folder, including the male chunks its shared parts reuse.
   const chunkUrl = (u) => (u.startsWith('/') ? base + u.split('/').pop() : new URL(u, new URL(base, location.href)).pathname);
   const buffers = await Promise.all(atlas.chunks.map((c) => fetchOk(chunkUrl(c.url)).then((r) => r.arrayBuffer())));
+  // Inner parts that poked out through the skin, moved under it (tools/male_tuck.py): a part's `tucked` is the offset
+  // of its positions in this file. The chunks keep the original positions, which the female body reuses.
+  const tucked = atlas.tucked && await fetchOk(base + atlas.tucked.url).then((r) => r.arrayBuffer());
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -53,7 +56,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   for (const p of atlas.parts) {
     const buf = buffers[p.chunk];
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf, p.positions, p.vertexCount * 3), 3));
+    g.setAttribute('position', new THREE.BufferAttribute(p.tucked == null ? new Float32Array(buf, p.positions, p.vertexCount * 3) : new Float32Array(tucked, p.tucked, p.vertexCount * 3), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Int16Array(buf, p.normals, p.vertexCount * 3), 3, true));
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf, p.indices, p.indexCount), 1));
     g.boundingBox = new THREE.Box3(new THREE.Vector3(...p.bounds[0]), new THREE.Vector3(...p.bounds[1]));

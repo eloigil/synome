@@ -24,6 +24,20 @@ test('atlas matches the documented shape', () => {
   assert.equal(atlas.chunks.length, 15);
 });
 
+// tools/male_tuck.py: moved positions live in their own file; the chunks (shared with the female body) do not change.
+test('male parts tucked under the skin: offsets fit the file, the female atlas has none', () => {
+  const size = fs.statSync(new URL('../public/models/male/' + atlas.tucked.url, import.meta.url)).size;
+  assert.equal(size, atlas.tucked.bytes);
+  const tucked = atlas.parts.filter((p) => p.tucked != null);
+  assert.ok(tucked.length > 100 && tucked.some((p) => p.name === 'Septal nasal cartilage'));
+  let end = 0;
+  for (const p of tucked) { assert.equal(p.tucked, end, `${p.id} offset`); end += p.vertexCount * 12; }
+  assert.equal(end, size);
+  assert.ok(!tucked.some((p) => p.system === 'integumentary' || p.name === 'External ear'));
+  const female = JSON.parse(fs.readFileSync(new URL('../public/models/female/atlas.json', import.meta.url)));
+  assert.ok(!female.tucked && !female.parts.some((p) => p.tucked != null));
+});
+
 test('store builds from the real atlas', () => {
   const conn = openStore(path.join(tmp, 'build.rl')).connect();
   const counts = buildStore(conn, { sex: 'male', birthDate: '1980-05-01' }, atlas);

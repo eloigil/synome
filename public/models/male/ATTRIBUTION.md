@@ -11,7 +11,11 @@ BodyParts3D, © The Database Center for Life Science, licensed under CC Attribut
 
 ## Adapted files
 
-The files in this folder (`atlas.json`, `body-*.bin`) are taken unchanged from the web-ready copy in Human Atlas by ashemag, https://github.com/ashemag/human-atlas (data CC BY 4.0). That project adapted BodyParts3D: axes and units converted from millimetres/Z-up to metres/Y-up; translated to rest at the stage; geometry simplified using meshoptimizer with a 0.2% relative error limit per structure; normals quantized to signed 16-bit; packed into binary chunks; display system groupings curated. All 2,234 source meshes remain represented. The combined hierarchy contains 3,432 named FMA concepts, which may reference multiple meshes.
+The `body-*.bin` files in this folder are taken unchanged, and `atlas.json` with one addition (below), from the web-ready copy in Human Atlas by ashemag, https://github.com/ashemag/human-atlas (data CC BY 4.0). That project adapted BodyParts3D: axes and units converted from millimetres/Z-up to metres/Y-up; translated to rest at the stage; geometry simplified using meshoptimizer with a 0.2% relative error limit per structure; normals quantized to signed 16-bit; packed into binary chunks; display system groupings curated. All 2,234 source meshes remain represented. The combined hierarchy contains 3,432 named FMA concepts, which may reference multiple meshes.
+
+## Changed by Synome
+
+In the source data some inner structures cross the skin surface (nasal cartilages, superficial veins and muscles of the legs, the platysma, and others), so they showed through the skin. `tools/male_tuck.py` (run in Blender) moves them under it, in 152 parts: the five nasal cartilages are scaled together to 0.76 about their deep end, and elsewhere the part is pressed in locally, at most 12 mm and mostly a few millimetres. The moved positions are in `body-tucked.bin`; `atlas.json` gains `tucked` (that file) and, per moved part, `tucked` (its offset there). The original positions stay in `body-*.bin`. Skin, hair, eyebrows, lips, the external ear and what shows through the skin's eye openings are not moved.
 
 Source OBJ comments mention an older CC BY-SA 2.1 Japan license. The official current database license linked above supersedes that legacy text and permits redistribution and adaptation under CC BY 4.0.
 
