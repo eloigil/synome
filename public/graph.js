@@ -269,7 +269,16 @@ export function showGraph(svgBox, legend, details) {
 
     // A hub draws fewer neighbours per group. With more than 6 groups the group names are left to the tooltips and
     // the details list.
-    const slots = slotsOf(groups, two ? HOP2 : 16);
+    // A neighbour linked in more than one way (say "Raised by" and "Targeted by") is one node with one link per
+    // relationship: its later slots fold into the first (also).
+    const firstOf = new Map();
+    const slots = slotsOf(groups, two ? HOP2 : 16).filter((s) => {
+      if (!s.n) return true;
+      const first = firstOf.get(s.n.id);
+      if (first) { first.also.push(s); return false; }
+      s.also = []; firstOf.set(s.n.id, s);
+      return true;
+    });
     const nameGroups = groups.length <= 6 && !two;
     const seen = new Set([node.labels[0]]);
     const isAi = isAiAdded;
@@ -316,29 +325,41 @@ export function showGraph(svgBox, legend, details) {
         o.r += 14; put(o); moved = true;
       }
     }
+    const named = new Set(); // unsigned groups already named on an edge
     slots.forEach((s, i) => {
       const { x, y, w, label } = s;
-      // Edges are straight, from the centre pill's edge to the neighbour pill's edge.
-      const [x0, y0] = edgePt(CX, CY, cw / 2 + 3, ch / 2 + 3, x, y), [x1, y1] = edgePt(x, y, w / 2 + 4, 17, CX, CY);
-      const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
-      const line = svg('path', { d: `M${x0},${y0} L${x1},${y1}`, fill: 'none' }, edges);
-      const sign = SIGN[s.g.type];
-      line.setAttribute('class', sign ? `edge ${sign}` : 'edge');
-      line.style.setProperty('--i', i);
-      // Causal links point the true way (an incoming "Raised by" points at the centre); others point outward.
-      if (!s.more) line.setAttribute(sign && !s.g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
-      // A wide, invisible copy of the edge catches the pointer (the line itself is 1 px).
-      const hit = svg('path', { d: line.getAttribute('d'), class: 'edge-hit' }, edges);
       // Read outward from the centre: "Fatigue · Raised by · Anaemia".
-      const relation = () => {
+      const relation = (r) => {
         const rel = el('div');
-        rel.append(el('b', nameOf(node)), ` · ${groupName(s.g)} · `, el('b', s.more ? `${s.more} more` : nameOf(s.n)));
+        rel.append(el('b', nameOf(node)), ` · ${groupName(r.g)} · `, el('b', r.more ? `${r.more} more` : nameOf(r.n)));
         return rel;
       };
-      tips(hit, () => [relation(), s.n?.how, s.n?.aiLink && 'AI-added link'], line);
-      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-      // "+" / "−" beside a causal edge (the tooltip carries the words; the colour differs too).
-      if (sign && !s.more) svg('text', { x: mx + nx * 11, y: my + ny * 11 + 5, class: `edge-sign ${sign}`, 'text-anchor': 'middle' }, edges).textContent = SIGNS[sign];
+      // One straight link per relationship, from the centre pill's edge to the neighbour pill's edge; several to the
+      // same node run side by side.
+      const rels = [s, ...(s.also ?? [])];
+      const [ax, ay] = edgePt(CX, CY, cw / 2 + 3, ch / 2 + 3, x, y), [bx, by] = edgePt(x, y, w / 2 + 4, 17, CX, CY);
+      const len = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / len, ny = (bx - ax) / len;
+      rels.forEach((r, j) => {
+        const off = (j - (rels.length - 1) / 2) * 10;
+        const [x0, y0, x1, y1] = [ax + nx * off, ay + ny * off, bx + nx * off, by + ny * off];
+        const line = svg('path', { d: `M${x0},${y0} L${x1},${y1}`, fill: 'none' }, edges);
+        const sign = SIGN[r.g.type];
+        line.setAttribute('class', sign ? `edge ${sign}` : 'edge');
+        line.style.setProperty('--i', i);
+        // Causal links point the true way (an incoming "Raised by" points at the centre); others point outward.
+        if (!r.more) line.setAttribute(sign && !r.g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
+        if (r.n?.aiLink) line.classList.add('ai-link');
+        // A wide, invisible copy of the edge catches the pointer (the line itself is 1 px); narrower between twins.
+        const hit = svg('path', { d: line.getAttribute('d'), class: 'edge-hit' }, edges);
+        if (rels.length > 1) hit.style.strokeWidth = '9';
+        tips(hit, () => [relation(r), r.n?.how, r.n?.aiLink && 'AI-added link'], line);
+        // Signs and names sit beside their own link: on the outer side of the outermost links.
+        const side = j < rels.length / 2 ? -1 : 1, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+        // "+" / "−" beside a causal edge (the tooltip carries the words; the colour differs too).
+        if (sign && !r.more) svg('text', { x: mx + nx * 11 * side, y: my + ny * 11 * side + 5, class: `edge-sign ${sign}`, 'text-anchor': 'middle' }, edges).textContent = SIGNS[sign];
+        // Name each unsigned group once, on its first edge (signed ones carry + / − instead).
+        if (nameGroups && !sign && !named.has(r.g)) { named.add(r.g); svg('text', { x: mx + nx * 10 * side, y: my + ny * 10 * side + 3, class: 'edge-label', 'text-anchor': 'middle' }, edges).textContent = groupName(r.g); }
+      });
       const g = svg('g', { class: 'nb', transform: `translate(${x},${y})`, style: `--i:${i}` }, nodes);
       if (s.more) {
         pill(g, label, w, { cls: 'more', shadow: 'pill-shadow' });
@@ -348,14 +369,11 @@ export function showGraph(svgBox, legend, details) {
         const lab = s.n.labels[0] ?? 'Node';
         seen.add(lab);
         pill(g, label, w, { type: lab, cls: s.n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
-        if (s.n.aiLink) line.classList.add('ai-link');
-        // The node's full name and type, then how it relates to the centre.
-        tips(g, () => [el('b', nameOf(s.n)), `${s.n.labels.join(', ')}${s.n.ai ? ' · AI-added' : ''}`, relation(), s.n.how, s.n.aiLink && 'AI-added link']);
-        clickable(g, () => select(s.n.id, 'graph'), `${groupName(s.g)}: ${nameOf(s.n)}`);
+        // The node's full name and type, then each way it relates to the centre.
+        tips(g, () => [el('b', nameOf(s.n)), `${s.n.labels.join(', ')}${s.n.ai ? ' · AI-added' : ''}`, ...rels.flatMap((r) => [relation(r), r.n.how, r.n.aiLink && 'AI-added link'])]);
+        clickable(g, () => select(s.n.id, 'graph'), `${rels.map((r) => groupName(r.g)).join(', ')}: ${nameOf(s.n)}`);
         now.set(s.n.id, [x, y]);
       }
-      // Name each unsigned group once, on its first edge (signed ones carry + / − instead).
-      if (nameGroups && !sign && slots.findIndex((t) => t.g === s.g) === i) svg('text', { x: mx - nx * 10, y: my - ny * 10 + 3, class: 'edge-label', 'text-anchor': 'middle' }, edges).textContent = groupName(s.g);
     });
 
     // The second ring, drawn lighter: a straight link from each first-ring node to each of its own neighbours.
