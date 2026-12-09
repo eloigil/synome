@@ -273,7 +273,6 @@ export function showGraph(svgBox, legend, details) {
     const nameGroups = groups.length <= 6 && !two;
     const seen = new Set([node.labels[0]]);
     const isAi = isAiAdded;
-    let anyAi = isAi(node.properties);
     const cname = short(nameOf(node), 22), cw = pw(cname, 1.1), ch = 32;
     // Layout. First ring: evenly round the centre, on two alternating radii when crowded. Second ring (2 hops): each
     // node's own neighbours, not yet drawn, fanned out beyond it. The web is wider than tall because pills are. Then
@@ -338,7 +337,7 @@ export function showGraph(svgBox, legend, details) {
       };
       tips(hit, () => [relation(), s.n?.how, s.n?.aiLink && 'AI-added link'], line);
       const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-      // "+" / "−" beside a causal edge (the title carries the words; "lowers" is also dashed).
+      // "+" / "−" beside a causal edge (the tooltip carries the words; the colour differs too).
       if (sign && !s.more) svg('text', { x: mx + nx * 11, y: my + ny * 11 + 5, class: `edge-sign ${sign}`, 'text-anchor': 'middle' }, edges).textContent = SIGNS[sign];
       const g = svg('g', { class: 'nb', transform: `translate(${x},${y})`, style: `--i:${i}` }, nodes);
       if (s.more) {
@@ -349,7 +348,6 @@ export function showGraph(svgBox, legend, details) {
         const lab = s.n.labels[0] ?? 'Node';
         seen.add(lab);
         pill(g, label, w, { type: lab, cls: s.n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
-        if (s.n.ai || s.n.aiLink) anyAi = true;
         if (s.n.aiLink) line.classList.add('ai-link');
         // The node's full name and type, then how it relates to the centre.
         tips(g, () => [el('b', nameOf(s.n)), `${s.n.labels.join(', ')}${s.n.ai ? ' · AI-added' : ''}`, relation(), s.n.how, s.n.aiLink && 'AI-added link']);
@@ -373,7 +371,6 @@ export function showGraph(svgBox, legend, details) {
       const lab = n.labels[0] ?? 'Node';
       seen.add(lab);
       pill(kg, label, w, { type: lab, h: 22, cls: n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
-      if (n.ai || n.aiLink) anyAi = true;
       if (n.aiLink) line.classList.add('ai-link');
       tips(kg, () => [el('b', nameOf(n)), `${n.labels.join(', ')}${n.ai ? ' · AI-added' : ''}`, relation(), n.how, n.aiLink && 'AI-added link']);
       clickable(kg, () => select(n.id, 'graph'), `${nameOf(p.n)}, ${groupName(g)}: ${nameOf(n)}`);
@@ -441,8 +438,7 @@ export function showGraph(svgBox, legend, details) {
         item.prepend(dot);
       }
       return item;
-    }), ...(groups.some((g) => SIGN[g.type]) ? [el('span', '+ raises', 'raises'), el('span', '− lowers (dashed)', 'lowers')] : []),
-    ...(anyAi ? [el('span', 'AI-added: dotted outline or link', 'ai-legend')] : []));
+    }), ...(groups.some((g) => SIGN[g.type]) ? [el('span', '+ raises', 'raises'), el('span', '− lowers', 'lowers')] : []));
   }
 
   // A marker's normal ranges in plain words: the band for this profile, then every band.
