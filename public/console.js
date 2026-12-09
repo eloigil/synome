@@ -196,8 +196,29 @@ function cell(v, dialog) {
     text(list ? ']' : '}');
   };
   add(v);
+  // A long value (a list of paths, a long text) shows its first lines with "See more".
+  if (td.textContent.length > 140) {
+    const box = el('div', null, 'clamp'), more = el('button', 'See more', 'link more');
+    more.type = 'button';
+    more.setAttribute('aria-expanded', 'false');
+    box.append(...td.childNodes);
+    more.addEventListener('click', () => {
+      const open = box.classList.toggle('open');
+      more.textContent = open ? 'See less' : 'See more';
+      more.setAttribute('aria-expanded', String(open));
+    });
+    td.append(box, more);
+  }
   return td;
 }
+
+// The examples in the side list, grouped by what they are about (by name; one not listed here goes under "More").
+const EXAMPLE_GROUPS = [
+  ['Your records', ['My records', 'Latest result per marker', 'My normal ranges', 'Ferritin over time, with medicines', 'Low results while on a medicine',
+    'Abnormal results → recorded symptoms', 'Documents → findings → body parts', 'What each document produced', 'AI-made items, labelled', 'Profile']],
+  ['Cause and effect', ['What moves ferritin', 'Omeprazole → haemoglobin', 'My abnormal results → my symptoms', 'What if: omeprazole taken', 'Trace back: fatigue', 'Causes of fatigue']],
+  ['Body and anatomy', ['Children of an organ', 'Path up to the root', '3D parts behind a concept', 'Parts per body system', 'Shared model parts', 'Biggest hubs', 'Fulltext search']],
+];
 
 export function setupConsole(dialog) {
   const editor = dialog.querySelector('textarea');
@@ -208,18 +229,20 @@ export function setupConsole(dialog) {
   async function execute() {
     run.disabled = true;
     status.textContent = 'Running…';
-    status.className = 'status muted';
+    status.className = 'status muted running';
     try {
       let body;
       try {
         body = await getJson('/api/query', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cypher: editor.value }) });
       } catch (e) {
-        status.textContent = '';
+        status.textContent = 'Not run';
+        status.className = 'status muted';
         const err = el('div', null, 'error');
         err.append(el('pre', e.message));
         if (e.code) err.append(el('p', `Code: ${e.code}`, 'muted'));
         return out.replaceChildren(err);
       }
+      status.className = 'status muted';
       status.textContent = body.truncated ? `More than ${body.rowCount} rows in ${body.ms} ms, showing the first ${body.rowCount}`
         : `${body.rowCount} row${body.rowCount === 1 ? '' : 's'} in ${body.ms} ms`;
       const table = el('table');
@@ -231,7 +254,9 @@ export function setupConsole(dialog) {
         for (const v of row) tr.append(cell(v, dialog));
         table.append(tr);
       }
-      out.replaceChildren(table);
+      out.replaceChildren(body.rows.length ? table : el('p', 'The query ran and returned no rows.', 'empty muted'));
+      // "See more" only where the three lines really cut something off (it depends on the column's width).
+      for (const box of out.querySelectorAll('.clamp')) box.nextElementSibling.hidden = box.scrollHeight <= box.clientHeight + 1;
     } catch (err) {
       status.textContent = err.message;
     } finally {
@@ -244,11 +269,37 @@ export function setupConsole(dialog) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); execute(); }
   });
 
+  // Side panel: Examples | Schema.
+  const tabs = [...dialog.querySelectorAll('.side [role=tab]')];
+  for (const t of tabs) t.addEventListener('click', () => {
+    for (const x of tabs) { x.setAttribute('aria-selected', String(x === t)); dialog.querySelector(`#${x.getAttribute('aria-controls')}`).hidden = x !== t; }
+  });
+  // Put a query in the editor and run it; `from` is the example it came from (marked in the list until the text changes).
   const examples = dialog.querySelector('.examples');
-  for (const [name, cypher] of EXAMPLES) {
-    const b = el('button', name, 'chip');
-    b.addEventListener('click', () => { editor.value = cypher; execute(); });
-    examples.append(b);
+  const use = (cypher, from = null) => {
+    for (const x of examples.querySelectorAll('[aria-current]')) x.removeAttribute('aria-current');
+    from?.setAttribute('aria-current', 'true');
+    editor.value = cypher; editor.scrollTop = 0;
+    execute();
+  };
+  editor.addEventListener('input', () => { for (const x of examples.querySelectorAll('[aria-current]')) x.removeAttribute('aria-current'); });
+  const grouped = new Set(EXAMPLE_GROUPS.flatMap(([, names]) => names));
+  for (const [title, names] of [...EXAMPLE_GROUPS, ['More', EXAMPLES.map(([n]) => n).filter((n) => !grouped.has(n))]]) {
+    const items = names.map((n) => EXAMPLES.find(([x]) => x === n)).filter(Boolean);
+    if (!items.length) continue;
+    examples.append(el('h3', title));
+    const ul = el('ul');
+    for (const [name, cypher] of items) {
+      const b = el('button', name, 'link');
+      b.type = 'button';
+      // Its leading comment says what it does.
+      b.title = (cypher.match(/^(?:\/\/.*\n?)+/)?.[0] ?? '').replace(/^\/\/ ?/gm, '').replace(/\n/g, ' ').trim();
+      b.addEventListener('click', () => use(cypher, b));
+      const li = el('li');
+      li.append(b);
+      ul.append(li);
+    }
+    examples.append(ul);
   }
 
   let schemaLoaded = false;
@@ -258,19 +309,24 @@ export function setupConsole(dialog) {
     const box = dialog.querySelector('.schema');
     try {
       const s = await getJson('/api/schema');
+      // Each label opens to its properties and a starter query; each relationship type runs one too.
+      const start = (text, cypher) => { const b = el('button', text, 'link'); b.type = 'button'; b.addEventListener('click', () => use(cypher)); return b; };
       const parts = [el('h3', 'Node labels')];
       const ul = el('ul');
       for (const l of s.labels) {
-        const li = el('li');
-        li.append(el('b', `:${l.label}`), ` ${l.count}`);
-        if (l.properties.length) li.append(el('div', l.properties.join(', '), 'muted'));
+        const li = el('li'), d = el('details'), sum = el('summary');
+        sum.append(el('b', `:${l.label}`), el('span', String(l.count), 'count'));
+        d.append(sum);
+        if (l.properties.length) d.append(el('div', l.properties.join(', '), 'props muted'));
+        d.append(start('Show 25 of these', `MATCH (n:${l.label})\nRETURN n LIMIT 25`));
+        li.append(d);
         ul.append(li);
       }
       parts.push(ul, el('h3', 'Relationship types'));
       const rl = el('ul');
       for (const t of s.relationships) {
-        const li = el('li');
-        li.append(el('b', `:${t.type}`), ` ${t.count}`);
+        const li = el('li', null, 'rel');
+        li.append(start(`:${t.type}`, `MATCH (a)-[r:${t.type}]->(b)\nRETURN a, b LIMIT 25`), el('span', String(t.count), 'count'));
         rl.append(li);
       }
       parts.push(rl);
@@ -286,6 +342,6 @@ export function setupConsole(dialog) {
     if (!dialog.open) dialog.showModal();
     editor.focus();
     loadSchema();
-    if (typeof cypher === 'string') { editor.value = cypher; editor.scrollTop = 0; execute(); }
+    if (typeof cypher === 'string') use(cypher);
   };
 }

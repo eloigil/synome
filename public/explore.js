@@ -32,12 +32,19 @@ export function setupExplore(pane, { showTab, openConsole }) {
   const list = el('div', null, 'explore-list');
   const hyps = el('section', null, 'hyps');
   const added = el('section', null, 'hyps');
-  pane.append(head, chain, steps, list, hyps, added);
+  // The picked row's path (chain, then its steps in words) opens inside that row, not somewhere else on the page.
+  const detail = el('div', null, 'path-detail');
+  detail.append(chain, steps);
+  for (const t of ['click', 'keydown']) detail.addEventListener(t, (e) => e.stopPropagation()); // its own controls do not toggle the row
+  pane.append(head, list, hyps, added);
   const button = (text, action, cls = 'chip') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
   const chip = ([text, cls]) => el('span', text, `outcome ${cls}`);
   // An AI observation beside a row: never counted, labelled.
   const obsChip = (o) => { const c = chip([`${AI_OBS_LABEL} (${o.part}, ${o.date}): ${o.text.length > 90 ? o.text.slice(0, 89) + '…' : o.text}`, 'ai']); c.title = o.text; return c; };
-  const clearPath = () => { picked = null; chain.replaceChildren(); steps.replaceChildren(); };
+  const clearPath = () => {
+    picked = null; chain.replaceChildren(); steps.replaceChildren(); detail.remove();
+    for (const x of list.querySelectorAll('.row[aria-expanded=true]')) { x.setAttribute('aria-expanded', 'false'); x.removeAttribute('aria-current'); }
+  };
 
   head.replaceChildren(el('p', 'Select something in the graph or the body, then choose "What if…" or "Trace back" in its details. Rows in My records offer them too.', 'muted'));
   // Hypotheses saved by the chat: AI-written, linked to the nodes they are about; the user can delete them.
@@ -102,7 +109,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
   async function load() {
     const mine = ++request;
     const { mode, id, dir, hops } = current;
-    head.replaceChildren(el('p', 'Following the paths…', 'muted'));
+    head.replaceChildren(el('p', 'Following the paths…', 'muted waiting'));
     try {
       const r = await getJson(`/api/${mode}?id=${encodeURIComponent(id)}&dir=${dir}&hops=${hops}&date=${asOf.date}${withObs ? '&obs=1' : ''}`);
       if (mine !== request) return;
@@ -118,19 +125,27 @@ export function setupExplore(pane, { showTab, openConsole }) {
   }
 
   function controls() {
-    const box = el('div', null, 'toolbar');
-    const hops = el('select');
-    hops.setAttribute('aria-label', 'Step limit');
-    for (let i = 1; i <= data.maxHops; i++) { const o = el('option', `up to ${plural(i, 'step')}`); o.value = i; o.selected = i === data.hops; hops.append(o); }
-    hops.addEventListener('change', () => { current.hops = Number(hops.value); load(); });
+    const box = el('div', null, 'explore-controls');
+    // How far to follow the graph: one choice out of a few, so a row of steps to pick from, not a menu.
+    const seg = el('div', null, 'seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'How many steps to follow');
+    seg.append(el('span', 'Steps', 'muted'));
+    for (let i = 1; i <= data.maxHops; i++) {
+      const b = button(String(i), () => { current.hops = i; load(); });
+      b.title = `Follow up to ${plural(i, 'step')}`;
+      b.setAttribute('aria-pressed', String(i === data.hops));
+      seg.append(b);
+    }
+    box.append(seg);
     if (data.mode === 'whatif') box.append(button(`Switch to ${stateWord(data.start.type, current.dir === 'high' ? -1 : 1)}`, () => { current.dir = current.dir === 'high' ? 'low' : 'high'; load(); }));
-    box.append(hops, button('Show Cypher', () => openConsole(data.cypher)));
-    const sw = el('label', null, 'small');
+    const sw = el('label');
     const cb = el('input');
     cb.type = 'checkbox'; cb.checked = withObs;
     cb.addEventListener('change', () => { withObs = cb.checked; load(); });
-    sw.append(cb, ' Include AI observations (not a diagnosis)');
-    box.append(sw);
+    sw.append(cb, ' AI observations');
+    sw.title = 'Include AI observations beside the rows. They are never counted and are not a diagnosis.';
+    box.append(sw, button('Show the query', () => openConsole(data.cypher), 'link'));
     if (withObs) box.append(el('p', `${data.observations?.rule ?? ''} ${data.observations ? `${plural(data.observations.count, 'observation')} shown.` : ''}`, 'muted small'));
     if (withObs && data.observations?.start.length) { const p = el('div'); p.append(el('span', `About ${data.start.name} itself: `, 'small'), ...data.observations.start.map(obsChip)); box.append(p); }
     return box;
@@ -141,11 +156,12 @@ export function setupExplore(pane, { showTab, openConsole }) {
     const s = data.start;
     const presence = ['Medication', 'Condition', 'Symptom'].includes(s.type);
     const title = data.mode === 'whatif' ? `What if ${s.name} ${presence ? 'is' : 'were'} ${s.state}` : `Trace back: ${s.name}${presence ? '' : ` (${s.state})`}`;
-    const parts = [el('h2', title)];
-    if (data.mode === 'traceback') parts.push(el('h3', data.heading), el('p', data.notice, 'badge-line'));
+    // Order: where you came from, the question, the answer in one sentence, what you recorded, the caveat, the controls.
+    const back = button(`← ${s.name} in the graph`, () => { select(current.id, 'explore'); showTab('graph'); }, 'link back');
+    const parts = [back, el('h2', title), el('p', data.summary, 'summary')];
     if (s.via) parts.push(el('p', s.via, 'recorded'));
-    parts.push(el('p', data.summary, 'summary'));
     if (data.recorded) parts.push(el('p', data.recorded, 'recorded'));
+    if (data.mode === 'traceback') parts.push(el('p', `${data.heading}. ${data.notice}`, 'caveat'));
     parts.push(controls());
     const notes = [`As of ${data.date}.`];
     if (data.capped) notes.push(data.completeTo ? `Too many paths at ${plural(data.hops, 'step')}: the answer is complete up to ${plural(data.completeTo, 'step')}.`
@@ -168,6 +184,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
     const li = el('li', null, 'row');
     li.tabIndex = 0;
     li.setAttribute('role', 'button');
+    li.setAttribute('aria-expanded', 'false');
     li.append(...main);
     if (extra) li.append(extra);
     const go = () => pick(r, 0, li);
@@ -175,7 +192,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
     li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     return li;
   }
-  const meta = (r) => el('span', `${r.type.toLowerCase()} · ${plural(r.hops, 'step')}`, 'muted');
+  const meta = (r, more = '') => el('span', `${r.type} · ${plural(r.hops, 'step')}${more}`, 'meta');
 
   function whatIfRows() {
     const ul = el('ul', null, 'rows');
@@ -183,8 +200,9 @@ export function setupExplore(pane, { showTab, openConsole }) {
     const other = data.opposite ? `Your records (with ${data.start.name.toLowerCase()} ${stateWord(data.start.type, current.dir === 'high' ? -1 : 1)})` : null;
     for (const r of data.rows) {
       const line = el('div', null, 'line');
-      line.append(other ? chip([r.evidence.length ? other : 'No data', 'none']) : chip(OUTCOME[r.outcome]), ' ', el('span', EXPECTED[r.expected], `dir ${r.expected}`), ' ', el('b', r.name), ' ', meta(r),
-        r.pathCount > 1 ? el('span', ` · ${r.pathCount} paths`, 'muted') : '', r.ai ? ' ' : '', r.ai ? el('span', 'uses an AI-added link', 'ai-added') : '');
+      // Name and expected direction first, where it stands against the records beside it, the small print at the end.
+      line.append(el('b', r.name), ' ', el('span', EXPECTED[r.expected], `dir ${r.expected}`), ' ', other ? chip([r.evidence.length ? other : 'No data', 'none']) : chip(OUTCOME[r.outcome]),
+        r.ai ? ' ' : '', r.ai ? el('span', 'uses an AI-added link', 'ai-added') : '', meta(r, r.pathCount > 1 ? ` · ${r.pathCount} paths` : ''));
       const sub = el('div', null, 'sub');
       for (const x of r.evidence) {
         const what = x.kind === 'Result' ? `Your ${x.of}: ${shown(x.value) ?? x.valueText ?? '?'}${x.unit ? ' ' + x.unit : ''} on ${x.date} (${statusWord(x.status)})`
@@ -207,11 +225,13 @@ export function setupExplore(pane, { showTab, openConsole }) {
       if (!rows.length) return '';
       const box = el('details', null, 'group');
       box.open = open;
-      box.append(el('summary', `${title} (${rows.length})`));
+      const sum = el('summary', title);
+      sum.append(' ', el('span', String(rows.length), 'count'));
+      box.append(sum);
       const ul = el('ul', null, 'rows');
       for (const r of rows) {
         const line = el('div', null, 'line');
-        line.append(el('span', 'Could be linked to: ', 'muted'), el('b', r.words), ' ', meta(r), r.otherPaths ? el('span', ` · ${plural(r.otherPaths, 'other path')}`, 'muted') : '');
+        line.append(el('b', r.words), meta(r, r.otherPaths ? ` · ${plural(r.otherPaths, 'other path')}` : ''));
         const chips = el('div', null, 'chips');
         if (r.ai) chips.append(el('span', 'uses an AI-added link', 'ai-added'), ' ');
         if (r.support) chips.append(chip([`${r.support} of your results lie${r.support === 1 ? 's' : ''} on this path`, 'ok']), ' ');
@@ -278,9 +298,13 @@ export function setupExplore(pane, { showTab, openConsole }) {
   // Picking a row: draw its path, then highlight in 3D only the nodes with a specific place (hubs such as haemoglobin
   // are shown by hundreds of parts and would light up the whole body).
   async function pick(r, k, li) {
+    // The open row again: close it (and clear its path in 3D).
+    if (picked?.r === r && picked.k === k) { clearPath(); showPath([]); return; }
+    clearPath();
     picked = { r, k, wholeBody: [] };
-    for (const x of list.querySelectorAll('.row[aria-current]')) x.removeAttribute('aria-current');
     li?.setAttribute('aria-current', 'true');
+    li?.setAttribute('aria-expanded', 'true');
+    li?.append(detail);
     draw();
     const mine = ++pickRequest;
     const nodes = chainNodes(r, pathOf(r, k));

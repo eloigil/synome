@@ -122,7 +122,7 @@ function svg(tag, attrs, parent) {
 // Clicking a node calls onPick(id). Labels alternate above and below, so long names have room.
 // `aiLinks`: per link, whether it was added by AI (drawn dotted); a node with `ai` gets the AI-added ring.
 export function drawChain(box, nodes, links, onPick, aiLinks = []) {
-  const W = Math.max(box.clientWidth || box.parentElement?.clientWidth || 0, 320), H = 150; // drawn while still hidden: the parent's width
+  const W = Math.max(box.clientWidth || box.parentElement?.clientWidth || 0, 320), H = 112; // drawn while still hidden: the parent's width
   const n = nodes.length, w = n === 1 ? 200 : Math.max(70, Math.min(200, (W - 16) / n - 56)), chars = Math.floor((w - 40) / CW);
   const gap = n > 1 ? (W - 16 - w) / (n - 1) : 0;
   const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Path: ${nodes.map((x, i) => x.name + (links[i] ? ` ${links[i]}` : '')).join(' ')}` });
@@ -132,7 +132,7 @@ export function drawChain(box, nodes, links, onPick, aiLinks = []) {
     const arrow = svg('marker', { id: `chain-${kind}`, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs);
     svg('path', { d: 'M0,0 L10,5 L0,10 z', class: `edge-head ${kind}` }, arrow);
   }
-  const x = (i) => (n === 1 ? W / 2 : 8 + w / 2 + i * gap), y = 62;
+  const x = (i) => (n === 1 ? W / 2 : 8 + w / 2 + i * gap), y = 44;
   links.forEach((sign, i) => {
     const line = svg('line', { x1: x(i) + w / 2 + 3, y1: y, x2: x(i + 1) - w / 2 - 5, y2: y, class: `edge ${sign}${aiLinks[i] ? ' ai-link' : ''}`, 'marker-end': `url(#chain-${sign})` }, root);
     svg('title', {}, line).textContent = sign;

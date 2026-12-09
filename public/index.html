@@ -141,19 +141,25 @@
 </dialog>
 
 <dialog id="console" aria-label="Query console">
+  <aside class="side">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="console-tab-examples" aria-controls="console-examples" aria-selected="true">Examples</button>
+      <button type="button" role="tab" id="console-tab-schema" aria-controls="console-schema" aria-selected="false">Schema</button>
+    </div>
+    <div class="examples" id="console-examples" role="tabpanel" aria-labelledby="console-tab-examples"></div>
+    <div class="schema" id="console-schema" role="tabpanel" aria-labelledby="console-tab-schema" hidden><p class="muted">Loading schema…</p></div>
+  </aside>
   <div class="main">
     <div class="top">
       <h2>Query console</h2>
-      <span class="muted">Read-only Cypher. Writes and schema changes are refused; at most 500 rows are shown; queries stop after 5 s.</span>
-      <form method="dialog"><button class="close">Close</button></form>
+      <form method="dialog"><button class="close secondary">Close</button></form>
     </div>
     <textarea spellcheck="false" aria-label="Cypher query">MATCH (s:Structure)-[:WITHIN]->(p:Structure {name: 'heart'})
 RETURN s.name AS part, s.fma AS id ORDER BY part</textarea>
-    <div class="top"><button class="run" type="button">Run</button><span class="muted">Ctrl/Cmd + Enter</span><span class="status muted" role="status"></span></div>
-    <div class="examples" aria-label="Example queries"></div>
-    <div class="results"></div>
+    <div class="runbar"><button class="run" type="button">Run</button><span class="muted small">Ctrl/Cmd + Enter</span><span class="status muted" role="status"></span></div>
+    <div class="results"><p class="empty muted">Run the query, or pick an example on the left.</p></div>
+    <p class="note muted small">Read-only Cypher: writes and schema changes are refused. At most 500 rows are shown; a query stops after 5 s.</p>
   </div>
-  <div class="schema" aria-label="Schema"><p class="muted">Loading schema…</p></div>
 </dialog>
 
 <script type="module" src="/app.js"></script>
