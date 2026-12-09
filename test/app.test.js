@@ -34,8 +34,6 @@ test('male parts tucked under the skin: offsets fit the file, the female atlas h
   for (const p of tucked) { assert.equal(p.tucked, end, `${p.id} offset`); end += p.vertexCount * 12; }
   assert.equal(end, size);
   assert.ok(!tucked.some((p) => p.system === 'integumentary' || p.name === 'External ear'));
-  const female = JSON.parse(fs.readFileSync(new URL('../public/models/female/atlas.json', import.meta.url)));
-  assert.ok(!female.tucked && !female.parts.some((p) => p.tucked != null));
 });
 
 test('store builds from the real atlas', () => {
@@ -196,6 +194,35 @@ test('female atlas format is valid', () => {
     }
   }
   assert.equal(own.length + atlas.chunks.length, female.chunks.length);
+});
+
+// tools/female_reskin.py: her own parts are in her chunks; every shared male part has its place in her body (positions
+// and normals, in the frame of its matrix) in body-tucked.bin.
+test('female shared parts are fitted to her body', () => {
+  const size = fs.statSync(path.join(femaleDir, female.tucked.url)).size;
+  assert.equal(size, female.tucked.bytes);
+  assert.equal(female.tucked.normals, true);
+  assert.ok(size < 100e6);
+  let end = 0;
+  for (const p of female.parts) {
+    assert.equal(p.tucked != null, !!p.shared, `${p.id} tucked`);
+    if (!p.shared) continue;
+    assert.equal(p.tucked, end, `${p.id} offset`);
+    end += Math.ceil(p.vertexCount * 18 / 4) * 4;
+  }
+  // After the positions: the triangle lists of shared parts that have some triangles left out in her body.
+  const tuckedFile = fs.readFileSync(path.join(femaleDir, female.tucked.url));
+  for (const p of female.parts.filter((x) => x.tuckedIndices != null)) {
+    assert.ok(p.shared && p.tuckedIndices === end && p.tuckedIndexCount % 3 === 0 && p.tuckedIndexCount < p.indexCount, `${p.id} triangle list`);
+    const idx = new Uint32Array(tuckedFile.buffer, tuckedFile.byteOffset + p.tuckedIndices, p.tuckedIndexCount);
+    assert.ok(idx.every((i) => i < p.vertexCount), `${p.id} indices`);
+    end += p.tuckedIndexCount * 4;
+  }
+  assert.equal(end, size);
+  const skin = female.parts.find((p) => p.name === 'Skin');
+  assert.ok(!skin.shared && skin.bounds[1][1] > 1.55 && skin.bounds[1][1] < 1.7);
+  // Parts stay within reach of the skin's box: nothing was flung away by the fit.
+  for (const p of female.parts.filter((x) => !x.shared)) for (let a = 0; a < 3; a++) assert.ok(p.bounds[0][a] > skin.bounds[0][a] - 0.02 && p.bounds[1][a] < skin.bounds[1][a] + 0.02, `${p.id} lies outside the body`);
 });
 
 test('female store: female organs, no male-only parts, shared parts flagged', () => {

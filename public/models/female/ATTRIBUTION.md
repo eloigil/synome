@@ -10,6 +10,16 @@ The female anatomy in this folder (every part in `atlas.json` without `"shared":
 - License: https://creativecommons.org/licenses/by/4.0/
 - Please cite: Börner K, Teichmann SA, Quardokus EM, et al. Anatomical structures, cell types and biomarkers of the Human Reference Atlas. Nature Cell Biology 23, 1117–1128 (2021). https://doi.org/10.1038/s41556-021-00788-6
 
+## MakeHuman: the skin
+
+The skin is not the HRA one (the scan of a 59-year-old donor). It is the MakeHuman base mesh (`hm08`) with MakeHuman's young adult female targets, posed with MakeHuman's own skin weights to stand like the male body (each arm and leg segment turned to the direction of his bones: arms 10.6° from the body, elbows straight, palms forward, feet as his) and subdivided once. MakeHuman's assets (base mesh, targets, skin weights) are released under CC0 1.0 Universal by the MakeHuman team (Data Collection AB, Joel Palmius, Jonas Hauquier).
+
+- Source: https://github.com/makehumancommunity/makehuman (`makehuman/data/3dobjs/base.obj`, `data/targets/macrodetails/…female-young…`, `data/rigs/default_weights.mhw`)
+- License: https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.ASSETS.md (CC0 1.0)
+- Made by `tools/female_reskin.py` (Blender). She is 1.61 m tall; the HRA body was 1.66 m.
+
+Every part inside was then carried into this body by the same script. Her own parts (the HRA female parts) come from the donor's body shape. The shared BodyParts3D parts come straight from the male body, which she stands like: the placement in the HRA donor body described below is no longer what puts them in her (their `matrix` is kept only as the frame their positions are stored in). For both, each body segment (torso, neck, head, thigh, shank, foot, upper arm, forearm, palm, each finger) keeps a point's place along and around its axis and rescales its distance from the axis so that muscles, bones and organs fill the new skin; around the chest, muscle follows the skin with the bulge of the breasts taken off, so the breast tissue lies over it. Long bones and small bones (141 of them: limb bones, and the bones of the hands and feet) are then put back as rigid wholes, each with its own shape, turned, sized and placed to match where it was carried, and made a little thinner or moved in a few millimetres where it would otherwise show through the skin. The eyeballs are placed in the new eye sockets unchanged in shape. Everything is kept at least 3 mm under the skin. Where her skin is cut differently from the source body's, a part can still run across the open between two places where it is under the skin (what goes from his chest to his arm is under his skin; her armpit is cut higher; the same between the fingers): those triangles, about 5,000 in about 100 parts, are left out, so the part ends at the skin on each side. A shared part with triangles left out has its own triangle list in `body-tucked.bin` (`tuckedIndices`, `tuckedIndexCount`). The shapes and sizes of her organs are therefore approximations fitted to a generic young adult body, not the donor's anatomy as scanned. The shared parts' fitted positions and normals are in `body-tucked.bin`.
+
 ## Changes made
 
 - Converted with `tools/female_glb_export.py` (Blender) and `tools/build-female.mjs`: coincident vertices welded, meshes decimated (about 7.8 million to 1.0 million triangles), node transforms applied, normals quantized to 16 bits, packed into the binary chunks `body-*.bin`.
@@ -30,6 +40,17 @@ The HRA female model has no complete skeleton (no skull, ribs, clavicles, scapul
 Male-only parts (penis, testes, epididymides, deferent ducts, seminal vesicles, prostate, male urethra, pubic hair and their vessels) are not included. A male part is also left out whenever the HRA model depicts the same structure (its FMA concept already holds a female part), so no structure is shown twice; and the male vessels and mesenteries of organs the HRA model provides itself (its liver, intestines, pancreas, spleen, kidneys, heart; listed in `tools/build-female.mjs`) are left out because they follow the male organs' layout and would not line up with hers.
 
 ## Known fit limits
+
+The limits below describe the fit to the HRA donor body, before the skin was replaced. After `tools/female_reskin.py`:
+
+- with the skin shown, the eyeballs show in the eye openings (as intended), and a few specks of tissue can still be found in the armpits in extreme close-up;
+- her hair (a sculpted bob with a side parting and a swept fringe: about ninety wide locks made by `tools/female_hair.py` and fused into one surface in Blender) and her eyebrows (thin raised strips) are part of the Skin mesh, so they hide with the skin; she has no eyelashes;
+- with the skin hidden, the muscles that run from the chest and back to the arm end in a ragged edge at the armpit (where their triangles across the open were left out), and so do some small muscles and vessels between the fingers;
+- her own parts (from the donor body) and the shared parts (from the male body) are fitted to her skin separately, so where they meet (her spine and his ribs, her thigh bones and his hip bones) they can be a few millimetres apart;
+- the teeth, tongue and palate sit in the new skin's mouth hollow but were not shaped to it.
+
+### Fit to the HRA body (before the skin was replaced)
+
 
 The fit is approximate. With the skin shown, a few shared parts still show through it:
 
