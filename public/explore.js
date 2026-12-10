@@ -110,7 +110,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
         const head = el('div', null, 'run-head'), what = el('p');
         what.append(el('b', words), el('span', `${g.items.length} item${g.items.length === 1 ? '' : 's'}`, 'type'));
         head.append(what, iconButton('undo', 'Undo this run: remove everything it added', () => removeItem('run', run, `everything from this run (${words})`)));
-        const ul = el('ul', null, 'rows');
+        const ul = el('ul', null, 'item-rows');
         ul.append(...g.items);
         box.append(head, ul);
       }

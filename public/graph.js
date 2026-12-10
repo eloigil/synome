@@ -573,7 +573,7 @@ export function showGraph(svgBox, legend, details) {
 
   // A neighbour per row: its name and type, its labels, how it is linked; remove (AI-added only) on the right.
   function nodeList(items, more) {
-    const ul = el('ul', null, 'rows');
+    const ul = el('ul', null, 'item-rows');
     for (const n of items) {
       const b = el('button', nameOf(n), 'link name');
       b.addEventListener('click', () => select(n.id, 'graph'));
