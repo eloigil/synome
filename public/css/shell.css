@@ -111,10 +111,16 @@ body > header h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing:
 #search-results .empty { padding: 12px 14px; color: var(--muted); cursor: default; }
 #search-results .empty:hover { background: none; }
 #flash { flex-basis: 100%; margin: 0; justify-self: start; width: fit-content; padding: 4px 14px; border-radius: var(--pill); background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); font-size: 12px; }
-#demo-banner { flex-basis: 100%; order: -1; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+/* The demo strip: outside the app's own look on purpose, a thin dark band across the very top (past the header's
+   padding) with small light text and plain text-and-icon actions on the right. Same in both themes. */
+#demo-banner { --strip: #26282d; --strip-text: #a9adb5; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: -20px -32px 10px; padding: 5px 32px; background: var(--strip); color: var(--strip-text); font-size: 11px; letter-spacing: .01em; }
+:root[data-theme=dark] #demo-banner { --strip: #121316; --strip-text: #8d929b; }
 #demo-banner[hidden] { display: none; }
-#demo-banner b { color: var(--accent-ink); font-weight: 600; }
-#demo-banner button { padding: 3px 12px; font-size: 11px; }
+#demo-banner b { color: #e8e9ec; font-weight: 500; }
+#demo-banner .demo-acts { display: flex; gap: 4px; margin-left: auto; }
+#demo-banner .demo-act { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: none; box-shadow: none; color: var(--strip-text); font-size: 11px; font-weight: 400; letter-spacing: .01em; text-transform: none; transition: background-color var(--dur-quick) var(--ease), color var(--dur-quick) var(--ease); }
+#demo-banner .demo-act:hover { background: rgb(255 255 255 / .08); color: #e8e9ec; }
+#demo-banner .demo-act:focus-visible { outline: 1.5px solid #e8e9ec; outline-offset: 1px; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; padding: 0 32px; min-height: 0; }
 #right { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
 /* The tab labels start where the panes' content does (24px in; the buttons have 10px of their own). */
@@ -153,19 +159,47 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:
 .demo-choices button { text-align: left; display: grid; gap: 2px; padding: 8px 12px; }
 .demo-choices button span { font-weight: normal; font-size: 12px; }
 #profile-form { padding-top: 14px; }
-#demo-banner[hidden] { display: none; }
-#demo-intro { font-size: 13px; position: fixed; left: 16px; bottom: 90px; top: auto; margin: 0; width: min(440px, calc(100vw - 32px)); max-height: 72vh; overflow: auto; z-index: 20; padding: 14px 18px; box-shadow: var(--shadow-pop); }
-#demo-intro h2 { margin: 0 32px 4px 0; font-size: 16px; }
-#demo-intro p { margin: 4px 0; }
-#demo-intro ol { margin: 8px 0 4px; padding-left: 22px; display: grid; gap: 6px; }
-#demo-intro ol button { text-transform: none; letter-spacing: 0; border-radius: 10px; text-align: left; font-weight: normal; padding: 3px 8px; font-size: 13px; }
-#demo-intro .close { position: absolute; top: 8px; right: 10px; }
+/* The demo's own sheets (intro, switch): the same dark charcoal as the demo strip, light small text, so they read
+   as a guide laid over the app, not part of it. Same in both themes. */
+.demo-sheet { --sheet: #26282d; --sheet-2: #30333a; --sheet-text: #e8e9ec; --sheet-muted: #9ea3ab; padding: 20px 20px 16px; background: var(--sheet); color: var(--sheet-text); font-size: 13px; box-shadow: 0 18px 48px rgb(0 0 0 / .35); }
+:root[data-theme=dark] .demo-sheet { --sheet: #17181b; --sheet-2: #222428; }
+.demo-sheet::backdrop { background: rgb(10 11 13 / .45); }
+.demo-sheet h2 { margin: 0 32px 6px 0; color: var(--sheet-text); font-size: 18px; font-weight: 300; letter-spacing: -.01em; text-transform: none; }
+.demo-sheet p { margin: 0; }
+.demo-sheet .eyebrow { margin-bottom: 4px; color: var(--sheet-muted); font-size: 10px; text-transform: uppercase; letter-spacing: var(--track-tight); }
+.demo-sheet .label { margin: 16px 0 6px; color: var(--sheet-muted); font-size: 10px; text-transform: uppercase; letter-spacing: var(--track-tight); }
+.demo-sheet .blurb, .demo-sheet .demo-where { color: var(--sheet-muted); font-size: 12px; line-height: 1.55; }
+.demo-sheet .foot { margin-top: 14px; color: var(--sheet-muted); font-size: 11px; line-height: 1.5; }
+.demo-sheet code { padding: 1px 6px; border-radius: 5px; background: var(--sheet-2); color: var(--sheet-text); font-size: 10.5px; }
+.demo-sheet .err:empty { display: none; }
+.demo-sheet .sheet-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--sheet-muted); }
+.demo-sheet .sheet-close:hover { background: var(--sheet-2); color: var(--sheet-text); }
+.demo-sheet :focus-visible { outline: 1.5px solid var(--sheet-text); outline-offset: 2px; }
+/* no raised glow from the app's buttons (base.css): these hover with a flat fill only */
+.demo-sheet button:hover, #demo-banner button:hover { box-shadow: none; }
+/* Steps and choices: rows that light up on hover, an arrow sliding in on the right. */
+.demo-sheet :is(.step, .choice) { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border-radius: 10px; background: none; box-shadow: none; color: var(--sheet-text); font-size: 12.5px; font-weight: 400; letter-spacing: 0; line-height: 1.45; text-transform: none; text-align: left; transition: background-color var(--dur-quick) var(--ease); }
+.demo-sheet :is(.step, .choice):hover { background: var(--sheet-2); }
+.demo-sheet .go { flex: none; margin-left: auto; color: var(--sheet-muted); opacity: 0; transform: translateX(-4px); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.demo-sheet :is(.step, .choice):is(:hover, :focus-visible) .go { opacity: 1; transform: none; }
+#demo-intro { position: fixed; left: 16px; bottom: 90px; top: auto; z-index: 20; width: min(420px, calc(100vw - 32px)); max-height: 72vh; margin: 0; overflow: auto; }
+.tour { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 2px; }
+.tour li { counter-increment: step; }
+.tour .step { align-items: flex-start; } .tour .step .go { align-self: center; }
+.tour .step::before { content: counter(step); flex: none; margin-top: -1px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--sheet-2); color: var(--sheet-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.tour .file { display: inline-block; margin: 0 0 4px 42px; color: var(--sheet-muted); font-size: 11px; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.tour .file:hover { color: var(--sheet-text); }
 /* Below 1280 px the intro sits on the right, so the body stays in view. */
 @media (max-width: 1279px) { #demo-intro { left: auto; right: 16px; } }
-#demo-switch { width: min(520px, 94vw); }
-#demo-switch .buttons { display: grid; gap: 8px; margin: 10px 0; }
+#demo-switch { width: min(460px, 94vw); }
+#demo-switch .demo-where { margin-bottom: 14px; }
+#demo-switch .buttons { display: grid; gap: 2px; margin: 0 -10px; }
+.demo-sheet .choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 12px; row-gap: 1px; }
+.demo-sheet .choice b { font-size: 13px; font-weight: 500; }
+.demo-sheet .choice span { grid-row: 2; color: var(--sheet-muted); font-size: 11.5px; }
+.demo-sheet .choice .go { grid-row: 1 / 3; grid-column: 2; align-self: center; }
 @media (max-width: 1100px) { #bar { padding-right: 32px; } }
-@media (max-width: 720px) { body > header { grid-template-columns: minmax(0, 1fr); } .tools { padding-left: 0; } body > header, main, #bar { padding-left: 16px; padding-right: 16px; } html, body { height: auto; min-height: 100%; } main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 58vh auto; } #bar { grid-template-columns: 1fr; justify-items: center; padding-bottom: 76px; } .time { grid-column: 1; width: 100%; } }
+@media (max-width: 720px) { #demo-banner { margin-inline: -16px; padding-inline: 16px; } body > header { grid-template-columns: minmax(0, 1fr); } .tools { padding-left: 0; } body > header, main, #bar { padding-left: 16px; padding-right: 16px; } html, body { height: auto; min-height: 100%; } main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 58vh auto; } #bar { grid-template-columns: 1fr; justify-items: center; padding-bottom: 76px; } .time { grid-column: 1; width: 100%; } }
 /* Motion: views cross-fade; inner panes, the search list and notices arrive from their trigger. */
 main:not([hidden]), #dashboards:not([hidden]) { animation: fade-in var(--dur-fast) var(--ease); }
 #right > [role=tabpanel]:not([hidden]) { animation: arrive var(--dur-fast) var(--ease); }

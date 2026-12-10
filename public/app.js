@@ -90,34 +90,49 @@ function setupDemo(demo, demos, { showView, showTab, openConsole, chat }) {
   }
   const key = `synome-intro-closed-${demo.id}`;
   const close = () => { intro.close(); try { localStorage.setItem(key, '1'); } catch {} };
-  const ol = el('ol');
+  // The intro: a dark sheet like the demo strip (shell.css .demo-sheet), the patient's story, then the tour as
+  // numbered steps; each step closes the intro so its result is in view, and "Intro" in the strip brings it back.
+  const X = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  const GO = '<svg class="go" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+  const ol = el('ol', null, 'tour');
   for (const step of demo.intro) {
-    const li = el('li');
-    // A step closes the intro so its result is in view; "Intro" in the banner brings it back.
-    li.append(button(step.text, () => { intro.close(); run(step.action).catch((err) => flash(err.message)); }, 'chip'));
-    if (step.action.file) { const a = el('a', 'Open the file'); a.href = step.action.file; a.target = '_blank'; a.rel = 'noopener'; li.append(' ', a); }
+    const li = el('li'), b = button(step.text, () => { intro.close(); run(step.action).catch((err) => flash(err.message)); }, 'step');
+    b.insertAdjacentHTML('beforeend', GO);
+    li.append(b);
+    if (step.action.file) { const a = el('a', 'Open the file', 'file'); a.href = step.action.file; a.target = '_blank'; a.rel = 'noopener'; li.append(a); }
     ol.append(li);
   }
-  intro.replaceChildren(button('Close', close, 'secondary close'), el('h2', `${demo.name}: a demo patient (${demo.label})`),
-    el('p', demo.blurb), el('p', 'Every person, value and document here is invented (synthetic). Try:', 'muted small'), ol,
-    el('p', 'Reopen this with "Intro" in the yellow bar. Changes you make stay in a copy; "Restore demo" starts this patient again.', 'muted small'));
-  intro.querySelector('h2').id = 'demo-intro-title';
+  const shut = button('', close, 'sheet-close');
+  shut.innerHTML = X;
+  shut.setAttribute('aria-label', 'Close the intro');
+  const title = el('h2', demo.name);
+  title.id = 'demo-intro-title';
+  intro.replaceChildren(shut, el('p', `Demo patient · ${demo.label}`, 'eyebrow'), title, el('p', demo.blurb, 'blurb'),
+    el('p', 'Try', 'label'), ol,
+    el('p', 'Everything here is invented. Changes stay in a copy: Restore demo starts again. Reopen this with Intro at the top.', 'foot'));
   intro.addEventListener('cancel', () => { try { localStorage.setItem(key, '1'); } catch {} });
 
   // Switch…: the other demo patient, or the person's own profile; the commands that do the same from a terminal.
   const where = switcher.querySelector('.demo-where'), choices = switcher.querySelector('.buttons'), error = switcher.querySelector('.err');
-  where.textContent = `Now: ${demo.name}, a synthetic demo patient. Switching keeps this demo copy as it is; your own data is never touched by a demo.`;
-  choices.replaceChildren(...demos.filter((d) => d.id !== demo.id).map((d) => button(`Explore demo patient: ${d.name} (${d.label})`, () => openDemo(d.id).catch((err) => { error.textContent = err.message; }), '')),
-    button('Start with my own profile (or open it, if it exists)', () => openDemo('own').catch((err) => { error.textContent = err.message; })));
+  where.textContent = `Now on ${demo.name}. Switching keeps this demo copy as it is; your own data is never touched by a demo.`;
+  // One row per place to go: the other demo patients, then the person's own profile.
+  const choice = (name, sub, go) => { const b = button('', () => go().catch((err) => { error.textContent = err.message; }), 'choice'); b.append(el('b', name), el('span', sub)); b.insertAdjacentHTML('beforeend', GO); return b; };
+  choices.replaceChildren(...demos.filter((d) => d.id !== demo.id).map((d) => choice(d.name, `Demo patient · ${d.label}`, () => openDemo(d.id))),
+    choice('Your own profile', 'Opens it, or starts one if there is none', () => openDemo('own')));
   switcher.querySelector('.cancel').addEventListener('click', () => switcher.close());
 
-  banner.replaceChildren(el('b', 'Demo patient · synthetic data'), el('span', `${demo.name} (${demo.label}), born ${demo.birthDate}. Not a real person.`),
-    button('Intro', () => (intro.open ? intro.close() : intro.show())),
-    button('Switch…', () => { error.textContent = ''; switcher.showModal(); }),
-    button('Restore demo', async () => {
+  // A thin dark strip above the app (shell.css): what this is, who, and three small text-and-icon actions.
+  const ICO = (d) => `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const act = (text, icon, fn) => { const b = button(text, fn, 'demo-act'); b.insertAdjacentHTML('afterbegin', ICO(icon)); return b; };
+  const acts = el('span', null, 'demo-acts');
+  acts.append(
+    act('Intro', '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>', () => (intro.open ? intro.close() : intro.show())),
+    act('Switch…', '<path d="M7 7h13l-4-4M17 17H4l4 4"/>', () => { error.textContent = ''; switcher.showModal(); }),
+    act('Restore demo', '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', async () => {
       if (!(await ask('Restore the demo patient?', [`${demo.name} starts again from the original demo data: what you added or changed in this demo copy is discarded.`, 'Your own data is not affected.'], 'Restore demo'))) return;
       try { await postJson('/api/demo/restore', { confirm: true }); location.hash = ''; location.reload(); } catch (err) { flash(err.message); }
     }));
+  banner.replaceChildren(el('b', 'Demo patient'), el('span', `${demo.name} (${demo.label}), born ${demo.birthDate} · synthetic data, not a real person`), acts);
   banner.hidden = false;
   let closed = false;
   try { closed = localStorage.getItem(key) === '1'; } catch {}

@@ -91,15 +91,16 @@
   </form>
 </dialog>
 
-<dialog id="demo-intro" aria-labelledby="demo-intro-title"></dialog>
+<dialog id="demo-intro" class="demo-sheet" aria-labelledby="demo-intro-title"></dialog>
 
-<dialog id="demo-switch" aria-label="Switch patient">
-  <h2 style="margin:0">Switch patient</h2>
-  <p class="muted demo-where"></p>
+<dialog id="demo-switch" class="demo-sheet" aria-labelledby="demo-switch-title">
+  <button type="button" class="cancel sheet-close" aria-label="Close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <p class="eyebrow">Demo</p>
+  <h2 id="demo-switch-title">Switch patient</h2>
+  <p class="demo-where"></p>
   <div class="buttons"></div>
-  <p class="muted small">From a terminal, each of these starts Synome on one of them: <code>npm run demo:male</code>, <code>npm run demo:female</code>, <code>npm start</code> (your own data). The demo stores in the project folder are never changed: each demo runs on a copy.</p>
   <p class="err" role="alert"></p>
-  <div class="dialog-buttons"><button type="button" class="cancel secondary">Close</button></div>
+  <p class="foot">From a terminal: <code>npm run demo:male</code> <code>npm run demo:female</code> <code>npm start</code> (your own data). Each demo runs on a copy; the demo stores in the project are never changed.</p>
 </dialog>
 
 <dialog id="doc-dialog" aria-label="Add a document">
