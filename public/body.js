@@ -284,9 +284,9 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       for (const o of [...overlays, ...tintOverlays]) o.visible = o.userData.of.visible;
       render();
     });
-    const swatch = el('span', null, 'swatch');
-    swatch.style.background = '#' + (COLORS[system] ?? 0x999999).toString(16).padStart(6, '0');
-    label.append(toggle, swatch, `${system} (${counts[system]})`);
+    // A row: the name, how many parts, and a switch (the checkbox, drawn as one in body.css).
+    toggle.setAttribute('role', 'switch');
+    label.append(el('span', system, 'name'), el('span', String(counts[system]), 'count'), toggle);
     list.append(label);
   }
   applyTint();

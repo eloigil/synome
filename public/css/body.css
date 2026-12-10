@@ -1,11 +1,21 @@
 #view { position: relative; min-height: 0; overflow: hidden; background: var(--bg); }
 #view canvas { display: block; }
-#systems { position: absolute; top: 18px; left: 14px; z-index: 2; display: block; }
+#systems { position: absolute; top: 48px; left: 14px; z-index: 2; display: block; }
 #systems .rail { display: grid; justify-items: center; gap: 4px; padding: 8px 6px; width: 60px; background: none; box-shadow: none; border-radius: var(--radius); color: var(--muted); font-size: 11px; }
 #systems .rail:hover, #systems .rail[aria-expanded=true] { color: var(--accent-ink); }
-#systems .list { display: none; position: absolute; top: 0; left: 66px; width: max-content; gap: 2px; padding: 12px 16px; background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow-pop); font-size: 13px; }
+/* The list: one row per system, its name, its part count and a small switch; a hidden system's name fades. */
+#systems .list { display: none; position: absolute; top: calc(100% + 6px); left: 0; width: 240px; gap: 1px; padding: 6px; background: var(--panel); border-radius: 16px; box-shadow: var(--shadow-pop); font-size: 13px; }
 #systems.open .list { display: grid; }
-#systems label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+#systems label { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 6px 8px 6px 10px; border-radius: 10px; cursor: pointer; transition: background-color var(--dur-quick) var(--ease); }
+#systems label:hover { background: var(--hover); }
+#systems .name { color: var(--text); text-transform: capitalize; transition: color var(--dur-fast) var(--ease); }
+#systems .count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+#systems label:has(input:not(:checked)) .name { color: var(--muted); }
+#systems input { appearance: none; position: relative; width: 28px; height: 16px; margin: 0; border-radius: var(--pill); background: var(--line); box-shadow: var(--shadow-inset); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+#systems input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--raised); box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform var(--dur-fast) var(--ease); }
+#systems input:checked { background: var(--muted); }
+#systems input:checked::before { transform: translateX(12px); }
+#systems input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 #status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 11px; letter-spacing: var(--track); text-transform: uppercase; pointer-events: none; }
 #tint { position: absolute; left: 14px; bottom: 12px; max-width: min(270px, 60%); padding: 10px 14px; line-height: 1.45; background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow-raised); font-size: 11px; color: var(--muted); }
