@@ -14,7 +14,10 @@ const COLORS = {
 
 // Porcelain: each system colour is pulled this far towards off-white (0 = saturated, 1 = plain white).
 const PORCELAIN = 0.95;
-const porcelain = (c) => new THREE.Color(c).lerp(new THREE.Color(0xf8f7f4), PORCELAIN);
+// The base the colours are pulled to: warm off-white on the light theme, a mid grey on the dark one.
+const BASE = { light: 0xf8f7f4, dark: 0x8e9197 };
+const TINT = { light: 0xf8e9dc, dark: 0x9a918b }; // the date's tint: a peach-white, or a warm grey on the dark theme
+const porcelain = (c, theme = 'light') => new THREE.Color(c).lerp(new THREE.Color(BASE[theme]), PORCELAIN);
 
 export async function showBody(container, systemsList, base = '/models/male/', tintBox = null) {
   const atlas = await fetchOk(base + 'atlas.json').then((r) => r.json());
@@ -33,19 +36,30 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   container.append(renderer.domElement);
   const scene = new THREE.Scene();
   // Transparent canvas: the page's --bg shows through, so the model sits on the page with no visible viewport.
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b9bd, 2.4));
+  const sky = new THREE.HemisphereLight(0xffffff, 0xb8b9bd, 2.4);
+  scene.add(sky);
   const sun = new THREE.DirectionalLight(0xfff6ea, 1.2);
   sun.position.set(1.5, 2, 3);
   scene.add(sun);
+  // On the dark theme the body is grey porcelain rather than white, so it does not glare against the dark page; it
+  // follows the theme as it changes.
+  const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const recolour = () => {
+    const t = theme();
+    for (const [system, color] of Object.entries(COLORS)) materials[system]?.color.copy(porcelain(color, t));
+    fallback?.color.copy(porcelain(0x999999, t));
+    tint?.color.set(TINT[t]);
+  };
+  new MutationObserver(() => { recolour(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   const materials = {};
-  for (const [system, color] of Object.entries(COLORS)) materials[system] = new THREE.MeshLambertMaterial({ color: porcelain(color) });
-  const fallback = new THREE.MeshLambertMaterial({ color: porcelain(0x999999) });
+  for (const [system, color] of Object.entries(COLORS)) materials[system] = new THREE.MeshLambertMaterial({ color: porcelain(color, theme()) });
+  const fallback = new THREE.MeshLambertMaterial({ color: porcelain(0x999999, theme()) });
   const highlight = new THREE.MeshLambertMaterial({ color: 0xf6cf9c, emissive: 0xc77a1c, emissiveIntensity: 0.55 });
   // Drawn over everything, so a selected organ shows through the skin and muscles in front of it.
   const xray = new THREE.MeshBasicMaterial({ color: 0xf0a640, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false });
   // Parts linked to the user's abnormal results, active symptoms and conditions, and findings as of the slider's date.
-  const tint = new THREE.MeshLambertMaterial({ color: 0xf8e9dc, emissive: 0xe8a070, emissiveIntensity: 0.06 });
+  const tint = new THREE.MeshLambertMaterial({ color: TINT[theme()], emissive: 0xe8a070, emissiveIntensity: 0.06 });
   const tintXray = new THREE.MeshBasicMaterial({ color: 0xeba27a, transparent: true, opacity: 0.14, depthTest: false, depthWrite: false });
   const tinted = new Set();
   let tintOverlays = [];
