@@ -74,11 +74,11 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   }
 
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
-  // Start framed from the top of the head to mid-thigh (the upper 62% of the body, where most organs are), with room
-  // around it.
-  const height = (box.max.y - box.min.y) * 0.62;
+  // Start framed from the top of the head to the hips (the upper 54% of the body, where most organs are), with a
+  // little room around it.
+  const height = (box.max.y - box.min.y) * 0.54;
   const center = box.getCenter(new THREE.Vector3()).setY(box.max.y - height / 2);
-  camera.position.set(center.x, center.y, center.z + (height / 2) / Math.tan(THREE.MathUtils.degToRad(17.5)) * 1.35);
+  camera.position.set(center.x, center.y, center.z + (height / 2) / Math.tan(THREE.MathUtils.degToRad(17.5)) * 1.12);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(center);
   controls.update();
