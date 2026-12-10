@@ -166,15 +166,21 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
     for (const [key, label, type, size] of FIELDS[d.kind]) {
       const value = key === 'value' ? d.value ?? d.valueText : d[key];
       const i = input(type, value, label, size);
-      i.addEventListener('input', () => {
+      // Typing checks the row (input). Leaving the field (change) checks again only if the value is new to it, as a
+      // date picker or autofill may change it without an input event: a needless check on blur would disable Save
+      // between the press and the release of a click on it, and the click would be lost.
+      let applied = i.value;
+      const apply = () => {
+        applied = i.value;
         if (key === 'value') {
           const v = i.value.trim();
           delete d.value; delete d.valueText;
           if (numeric(v)) d.value = v; else if (v) d.valueText = v;
         } else d[key] = i.value;
         schedule();
-      });
-      i.addEventListener('change', () => schedule());
+      };
+      i.addEventListener('input', apply);
+      i.addEventListener('change', () => { if (i.value !== applied) apply(); });
       item.inputs[key] = i;
       if (key === 'unit') {
         // Choices from the matched marker (filled after each check); free text stays possible.
