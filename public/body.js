@@ -247,6 +247,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
         try { localStorage.setItem('tint-open', tintOpen ? '1' : '0'); } catch {}
         tintBox.classList.toggle('open', tintOpen);
         fold.setAttribute('aria-expanded', String(tintOpen));
+        inner.inert = !tintOpen;
       });
       x.type = 'button';
       x.title = 'Clear the date';
@@ -258,19 +259,22 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       fold.insertAdjacentHTML('beforeend', '<svg class="chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>');
       head.append(fold, x);
       tintBox.classList.toggle('open', tintOpen);
-      const parts = [head], more = el('div', null, 'tint-body');
-      const section = (title, list) => { const s = el('section'); s.append(el('h4', `${title} (${list.length})`), chips(list)); more.append(s); };
+      // The body grows and shrinks (body.css: grid rows 0fr to 1fr); folded, its content stays but cannot be reached.
+      const parts = [head], more = el('div', null, 'tint-body'), inner = el('div');
+      more.append(inner);
+      inner.inert = !tintOpen;
+      const section = (title, list) => { const s = el('section'); s.append(el('h4', `${title} (${list.length})`), chips(list)); inner.append(s); };
       if (placed.length) section('In the body', placed);
-      else more.append(el('p', 'Nothing to tint on this date.', 'tint-note'));
+      else inner.append(el('p', 'Nothing to tint on this date.', 'tint-note'));
       if (nowhere.length) section('No body location', nowhere);
-      if (on) more.append(el('p', 'Linked through the graph: a result outside its range, an active symptom or condition, or a finding. Not a diagnosis.', 'tint-note'));
+      if (on) inner.append(el('p', 'Linked through the graph: a result outside its range, an active symptom or condition, or a finding. Not a diagnosis.', 'tint-note'));
       else {
         const back = el('button', 'Clear the selection', 'link');
         back.type = 'button';
         back.addEventListener('click', () => select(null, 'tint'));
         const d = el('p', 'Hidden while something is selected. ', 'tint-note');
         d.append(back, ' to show it.');
-        more.append(d);
+        inner.append(d);
       }
       parts.push(more);
       tintBox.replaceChildren(...parts);

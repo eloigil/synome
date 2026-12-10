@@ -20,16 +20,20 @@
 #status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 11px; letter-spacing: var(--track); text-transform: uppercase; pointer-events: none; }
 /* The date's tint, bottom left of the body: a head (dot, date, clear), then chips for what is tinted and what has no
    place in the body (each opens its item), then a short note. Quiet: no underlines, one accent (the tint dot). */
-#tint { position: absolute; left: 14px; bottom: 12px; display: grid; gap: 10px; width: min(300px, 60%); transition: padding var(--dur-fast) var(--ease); padding: 12px 12px 12px 14px; background: var(--panel); border-radius: 16px; box-shadow: var(--shadow-raised); font-size: 12px; color: var(--muted); }
+#tint { position: absolute; left: 14px; bottom: 12px; display: block; width: min(300px, 60%); transition: padding var(--dur-quick) var(--ease); padding: 12px 12px 12px 14px; background: var(--panel); border-radius: 16px; box-shadow: var(--shadow-raised); font-size: 12px; color: var(--muted); }
 #tint[hidden] { display: none; }
 #tint .tint-head { display: flex; align-items: center; gap: 4px; }
 /* Folded: just the head. The head is the button that opens it; the chevron turns. */
-#tint:not(.open) { gap: 0; padding-top: 8px; padding-bottom: 8px; }
-#tint:not(.open) .tint-body { display: none; }
-#tint .tint-body { display: grid; gap: 10px; }
+#tint:not(.open) { padding-top: 8px; padding-bottom: 8px; }
+/* Opening: the body's row grows from 0 to its height while it fades in; folding reverses it. */
+#tint .tint-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-fast) var(--ease), opacity var(--dur-quick) var(--ease); }
+#tint:not(.open) .tint-body { grid-template-rows: 0fr; opacity: 0; }
+#tint .tint-body > div { display: grid; gap: 10px; min-height: 0; overflow: hidden; }
+#tint .tint-body > div > :first-child { margin-top: 10px; } /* inside the clip, so folded it shrinks to nothing */
+@media (prefers-reduced-motion: reduce) { #tint, #tint .tint-body, #tint .chev { transition: none; } }
 #tint .fold { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 2px 0; background: none; box-shadow: none; color: var(--text); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; text-align: left; }
 #tint .tint-count { color: var(--muted); font-weight: 400; }
-#tint .chev { margin-left: 2px; color: var(--muted); transform: rotate(180deg); transition: transform var(--dur-fast) var(--ease); }
+#tint .chev { margin-left: 2px; color: var(--muted); transform: rotate(180deg); transition: transform var(--dur-quick) var(--ease); }
 #tint.open .chev { transform: none; }
 #tint .swatch { flex: none; background: var(--tint); }
 #tint .clear { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin: -4px -4px -4px 0; padding: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--muted); }
