@@ -1,4 +1,4 @@
-.hyps { padding: 4px 16px 16px; }
+.hyps { padding: 4px 24px 16px; }
 .hyps h3 { margin: 10px 0 4px; }
 .hyp { padding: 6px 0; } .hyp h4 { margin: 0; font-size: 14px; } .hyp p { margin: 2px 0; }
 #graph-pane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(0, var(--details-h, 42%)); min-height: 0; }
