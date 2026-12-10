@@ -14,9 +14,8 @@ body > header > :is(#demo-banner, #flash) { grid-column: 1 / -1; }
 .tools #settings-open::after { left: auto; right: 0; transform: translateY(-4px); }
 .tools #settings-open:is(:hover, :focus-visible)::after { transform: none; }
 body > header h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: .5em; text-transform: uppercase; }
-.views { display: flex; gap: 6px; }
-.views button { background: none; color: var(--muted); box-shadow: none; padding: 7px 16px; }
-.views button[aria-selected=true] { background: var(--raised); color: var(--text); box-shadow: var(--shadow-raised); }
+/* Body | Dashboards: the same underlined tabs as Graph | My records | Explore (.tabs below), set on the header's line. */
+.tabs.views { margin: 0; padding: 0; }
 /* Settings: a side rail (title and sections) beside the open section; the close button sits in the corner. One size
    for every section, so switching does not jump. Choices are raised tiles in an inset well, like the app's toggles. */
 #settings { width: min(760px, 94vw); height: min(580px, 90vh); padding: 0; overflow: hidden; }
