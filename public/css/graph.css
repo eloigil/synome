@@ -1,7 +1,15 @@
 .hyps { padding: 4px 16px 16px; }
 .hyps h3 { margin: 10px 0 4px; }
 .hyp { padding: 6px 0; } .hyp h4 { margin: 0; font-size: 14px; } .hyp p { margin: 2px 0; }
-#graph-pane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 42%); min-height: 0; }
+#graph-pane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto minmax(0, var(--details-h, 42%)); min-height: 0; }
+/* The line between the graph and the details (graph.js splitter): a short grip at rest; on hover, focus or drag a
+   longer line that fades out at both ends. */
+.split { position: relative; height: 16px; margin: 0 24px; cursor: row-resize; touch-action: none; outline: none; }
+.split::before, .split::after { content: ""; position: absolute; left: 50%; top: 50%; border-radius: var(--pill); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.split::before { width: 36px; height: 4px; margin: -2px 0 0 -18px; background: var(--line); }
+.split::after { width: 100%; height: 1px; margin: -.5px 0 0 -50%; background: linear-gradient(90deg, transparent, var(--muted) 30%, var(--muted) 70%, transparent); opacity: 0; transform: scaleX(.2); }
+.split:is(:hover, :focus-visible, .dragging)::before { opacity: 0; }
+.split:is(:hover, :focus-visible, .dragging)::after { opacity: .22; transform: none; }
 .pane-head { padding: 14px 24px 0; }
 .pane-head h2 { margin: 0; font-size: 12px; letter-spacing: .3em; }
 .pane-head p { margin: 2px 0 0; font-size: 12px; }
@@ -114,7 +122,7 @@ ul.rows .row[aria-expanded=true] > .line { cursor: pointer; }
 .ai-added { display: inline-block; padding: 0 10px; border-radius: var(--pill); font-size: 11px; font-weight: 600; color: var(--ai); background: var(--ai-soft); white-space: nowrap; vertical-align: 1px; }
 .outcome.ai { color: var(--ai); }
 /* Phones: the page scrolls, so the graph gets a fixed height and the details flow below it. */
-@media (max-width: 720px) { #graph-pane { grid-template-rows: auto 320px auto auto; } #details, #explore-pane { overflow: visible; } }
+@media (max-width: 720px) { #graph-pane { grid-template-rows: auto 320px auto auto auto; } .split { display: none; } #details, #explore-pane { overflow: visible; } }
 /* A newly selected node: the centre lands first, then its neighbours and links fade in outward, in order. */
 #graph svg.fresh .nb, #graph svg.fresh .edge, #graph svg.fresh .edge-sign, #graph svg.fresh .edge-label { animation: fade-in var(--dur-slow) var(--ease) backwards; animation-delay: calc(var(--t0, 0ms) + 60ms + var(--i, 0) * 18ms); }
 #graph svg.fresh .centre { animation: fade-in var(--dur-fast) var(--ease) var(--t0, 0ms); }

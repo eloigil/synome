@@ -153,11 +153,51 @@ export function drawChain(box, nodes, links, onPick, aiLinks = []) {
   box.replaceChildren(root);
 }
 
+// The line between the graph and the details: drag it, or focus it and use the arrow keys, to share the pane between
+// them. The details' height is remembered on this browser.
+function splitter(details) {
+  const pane = details.parentElement, split = el('div', null, 'split');
+  split.tabIndex = 0;
+  split.title = 'Drag to resize the graph and details';
+  split.setAttribute('role', 'separator');
+  split.setAttribute('aria-orientation', 'horizontal');
+  split.setAttribute('aria-label', 'Resize the graph and details');
+  details.before(split);
+  const set = (px) => {
+    const room = pane.getBoundingClientRect().height;
+    const h = Math.round(Math.max(Math.min(px, room ? room - 200 : px), 120));
+    pane.style.setProperty('--details-h', `${h}px`);
+    split.setAttribute('aria-valuenow', String(h));
+  };
+  const save = () => { try { localStorage.setItem('details-h', String(Math.round(details.getBoundingClientRect().height))); } catch {} };
+  try { const h = Number(localStorage.getItem('details-h')); if (h) set(h); } catch {}
+  split.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    split.setPointerCapture(e.pointerId);
+    split.classList.add('dragging');
+    const off = details.getBoundingClientRect().top - e.clientY;
+    const move = (ev) => set(pane.getBoundingClientRect().bottom - ev.clientY - off);
+    const up = () => { split.removeEventListener('pointermove', move); split.classList.remove('dragging'); save(); };
+    split.addEventListener('pointermove', move);
+    split.addEventListener('pointerup', up, { once: true });
+    split.addEventListener('pointercancel', up, { once: true });
+  });
+  split.addEventListener('keydown', (e) => {
+    const d = { ArrowUp: 32, ArrowDown: -32 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    set(details.getBoundingClientRect().height + d);
+    save();
+  });
+}
+
 export function showGraph(svgBox, legend, details) {
   let request = 0, current = null;
   const sub = el('p', null, 'muted'), head = el('header', null, 'pane-head');
   head.append(el('h2', 'Connected biology'), sub);
   svgBox.before(head);
+  splitter(details);
   const schemaLabels = getJson('/api/schema').then((s) => { labelOrder = s.labels.map((l) => l.label).sort(); }, () => {});
 
   // Clicking a node, keyboard included.
