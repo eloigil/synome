@@ -24,12 +24,14 @@ export const badge = () => el('span', AI_ADDED, 'ai-added');
 const ICON = {
   remove: '<path d="M4 7h16M9 7V4.5h6V7M6 7l1 12.5h10L18 7M10 11v5.5M14 11v5.5"/>',
   undo: '<path d="M9 13 4 8l5-5"/><path d="M4 8h10a6 6 0 0 1 0 12h-3"/>',
+  new: '<path d="M12 5v14M5 12h14"/>',
 };
 export function iconButton(icon, label, action) {
   const b = el('button', null, 'icon-btn');
   b.type = 'button';
   b.setAttribute('aria-label', label);
   b.dataset.tip = label;
+  b.dataset.icon = icon;
   b.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[icon]}</svg>`;
   b.addEventListener('click', action);
   return b;

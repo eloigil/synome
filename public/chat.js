@@ -8,10 +8,13 @@ import { el, getJson, postJson, ask, flash, apiFetch } from './util.js';
 import { lineReader, formatText } from './chatformat.js';
 import { markerChart, responsive, timeDomain } from './charts.js';
 import { dayNum, AI_OBS_LABEL } from './shared.js';
-import { badge, showRun, knowledgeChanged } from './grow.js';
+import { badge, showRun, knowledgeChanged, iconButton } from './grow.js';
 
 const STARTERS = ['What do my latest results say?', 'What could explain my fatigue?', 'Chart my ferritin and haemoglobin', 'I started omeprazole 20 mg on 3 March'];
 const BUBBLE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M12 4C7.6 4 4 7 4 10.8c0 2 1 3.8 2.6 5L6 20l3.8-2c.7.2 1.4.3 2.2.3 4.4 0 8-3 8-6.8S16.4 4 12 4z"/><circle cx="9" cy="11" r=".6"/><circle cx="12" cy="11" r=".6"/><circle cx="15" cy="11" r=".6"/></svg>';
+const ARROW_UP = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+const STOP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+const GO = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 const CHEVRON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const NOTICE = 'Your messages, and the parts of your graph and records the assistant reads to answer, are sent to Anthropic\'s API (Claude). The assistant can add missing knowledge to the graph (labelled AI-added), and with the web search switch on it runs web searches through Anthropic. Chats are not saved to your graph: New chat or restarting Synome clears them.';
 
@@ -20,21 +23,25 @@ export function setupChat(pane, { showTab, openConsole }) {
   const button = (text, action, cls = 'chip') => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', action); return b; };
 
   const toggle = button('', () => setOpen(!open), 'launcher');
-  const fresh = button('New chat', () => newChat(), 'chip');
+  const fresh = iconButton('new', 'New chat', () => newChat());
   const head = el('div', null, 'chat-head');
   head.append(toggle, el('h2', 'Chat'), fresh);
-  const notice = el('p', NOTICE, 'chat-notice small');
+  // What leaves the machine: one line, the whole notice a click away.
+  const notice = el('details', null, 'chat-notice');
+  notice.append(el('summary', 'Sent to Anthropic\'s API (Claude) · not saved'), el('p', NOTICE));
   const log = el('div', null, 'chat-log');
   log.setAttribute('role', 'log');
   log.setAttribute('aria-live', 'polite');
   log.setAttribute('aria-label', 'Conversation');
-  const context = el('p', null, 'chat-context small muted');
+  const context = el('p', null, 'chat-context');
+  context.title = 'Sent with each message';
   const input = el('textarea');
-  Object.assign(input, { rows: 3, maxLength: 4000, placeholder: 'Ask about your body and results, or type a fact ("my ferritin was 12 µg/L last Tuesday"). Enter sends, Shift+Enter for a new line.' });
-  input.setAttribute('aria-label', 'Message to the chat');
+  Object.assign(input, { rows: 2, maxLength: 4000, placeholder: 'Ask about your results, or type a fact ("my ferritin was 12 µg/L last Tuesday")' });
+  input.setAttribute('aria-label', 'Message to the chat (Enter sends, Shift+Enter for a new line)');
   input.disabled = true; // until /api/ai has answered
-  const sendBtn = button('Send', () => submit(), '');
-  const stopBtn = button('Stop', () => postJson('/api/chat/stop', {}).catch(() => {}), 'secondary');
+  const roundBtn = (svgMarkup, label, action, cls) => { const b = button('', action, `round ${cls}`); b.innerHTML = svgMarkup; b.setAttribute('aria-label', label); b.title = label; return b; };
+  const sendBtn = roundBtn(ARROW_UP, 'Send (Enter)', () => submit(), 'send');
+  const stopBtn = roundBtn(STOP, 'Stop', () => postJson('/api/chat/stop', {}).catch(() => {}), 'stop');
   stopBtn.hidden = true;
   const ackBox = el('div', null, 'chat-ack');
   ackBox.hidden = true;
@@ -42,11 +49,15 @@ export function setupChat(pane, { showTab, openConsole }) {
   const buttons = el('div', null, 'toolbar');
   // Web search when the chat adds knowledge (add_knowledge): on by default; off here means off whatever the chat asks.
   const web = el('input'); web.type = 'checkbox'; web.checked = true;
-  const webLabel = el('label', null, 'small muted');
-  webLabel.append(web, ' Web search when the chat adds knowledge');
+  const webLabel = el('label', null, 'web');
+  webLabel.append(web, ' Web search for new knowledge');
   webLabel.title = 'The chat may add missing knowledge to the graph (labelled AI-added). Untick to have it drafted without searching the web.';
-  buttons.append(sendBtn, stopBtn, webLabel);
-  foot.append(ackBox, context, input, buttons);
+  buttons.append(webLabel, stopBtn, sendBtn);
+  // The composer: what is sent along, the box, then the web search switch and the send button in one field.
+  const composer = el('div', null, 'composer');
+  composer.append(context, input, buttons);
+  composer.addEventListener('click', (e) => { if (e.target === composer) input.focus(); });
+  foot.append(ackBox, composer);
   const body = el('div', null, 'chat-body');
   body.append(notice, log, foot);
   pane.append(head, body);
@@ -67,7 +78,7 @@ export function setupChat(pane, { showTab, openConsole }) {
 
   // ---------- context line ----------
   let selectedName = null, nameRequest = 0;
-  const showContext = () => { context.textContent = `Sent with each message: as of ${asOf.date}; selected: ${selectedName ?? 'nothing'}.`; };
+  const showContext = () => { context.textContent = `As of ${asOf.date} · ${selectedName ? `selected: ${selectedName}` : 'nothing selected'}`; };
   selection.addEventListener('change', async ({ detail }) => {
     const mine = ++nameRequest;
     selectedName = null;
@@ -80,10 +91,14 @@ export function setupChat(pane, { showTab, openConsole }) {
 
   // ---------- messages ----------
   function starters() {
-    const box = el('div', null, 'chat-starters');
-    box.append(el('p', 'Try:', 'muted small'));
-    for (const s of STARTERS) box.append(button(s, () => { input.value = s; submit(); }));
-    box.append(el('p', 'Answers come from your graph and records. The biology in the graph is AI-drafted and unverified, and nothing here is medical advice.', 'muted small'));
+    const box = el('div', null, 'chat-starters'), ul = el('ul');
+    for (const s of STARTERS) {
+      const b = button(s, () => { input.value = s; submit(); }, 'starter'), li = el('li');
+      b.insertAdjacentHTML('beforeend', GO);
+      li.append(b);
+      ul.append(li);
+    }
+    box.append(el('p', 'Try asking', 'label'), ul, el('p', 'Answers come from your graph and records. The biology in the graph is AI-drafted and unverified, and nothing here is medical advice.', 'disclaimer'));
     return box;
   }
   const scroll = () => { log.scrollTop = log.scrollHeight; };
