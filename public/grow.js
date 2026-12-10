@@ -20,6 +20,29 @@ const showGraph = () => document.getElementById('tab-graph')?.click();
 const go = (eid) => { select(eid, 'grow'); showGraph(); };
 
 export const badge = () => el('span', AI_ADDED, 'ai-added');
+// A small round icon button; its name shows as a tooltip on hover and keyboard focus (graph.css .icon-btn).
+const ICON = {
+  remove: '<path d="M4 7h16M9 7V4.5h6V7M6 7l1 12.5h10L18 7M10 11v5.5M14 11v5.5"/>',
+  undo: '<path d="M9 13 4 8l5-5"/><path d="M4 8h10a6 6 0 0 1 0 12h-3"/>',
+};
+export function iconButton(icon, label, action) {
+  const b = el('button', null, 'icon-btn');
+  b.type = 'button';
+  b.setAttribute('aria-label', label);
+  b.dataset.tip = label;
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[icon]}</svg>`;
+  b.addEventListener('click', action);
+  return b;
+}
+export const removeButton = (kind, id, words) => iconButton('remove', `Remove ${words}`, () => removeItem(kind, id, words));
+// One row of a list: what it is on the left, its icon buttons in a column on the right.
+export function row(main, ...actions) {
+  const li = el('li', null, 'row-item'), body = el('div'), side = el('div', null, 'row-actions');
+  body.append(...main);
+  side.append(...actions.filter(Boolean));
+  li.append(body, side);
+  return li;
+}
 // Sources as links that open in a new tab (never as HTML), or the plain line for an item drafted without web search.
 export function sourceLinks(urls = [], titles = []) {
   if (!urls?.length) return el('span', 'no web sources: drafted by the AI from memory', 'muted');

@@ -7,7 +7,7 @@ import { asOf } from './time.js';
 import { drawChain } from './graph.js';
 import { el, getJson, ask } from './util.js';
 import { STATUS_WORDS, AI_OBS_LABEL, stateWord, loopNote, shown } from './shared.js';
-import { badge, removeItem, sourceLinks } from './grow.js';
+import { badge, removeItem, removeButton, iconButton, row as listRow, sourceLinks } from './grow.js';
 
 const OUTCOME = {
   matches: ['Matches', 'ok'], mixed: ['Mixed', 'warn'], contradicts: ['Contradicts', 'bad'], 'in-range': ['In range', 'neutral'],
@@ -74,10 +74,10 @@ export function setupExplore(pane, { showTab, openConsole }) {
       const total = a.nodes.length + a.links.length + a.ranges.length;
       if (!total) return added.replaceChildren();
       const item = (main, reason, sources, kind, id, words) => {
-        const li = el('li');
-        li.append(...main, ' ', button('Remove', () => removeItem(kind, id, words)), el('div', reason ?? '', 'muted small'));
-        const src = el('div', 'Sources: ', 'muted small'); src.append(sourceLinks(sources.sources, sources.sourceTitles)); li.append(src);
-        return li;
+        const title = el('div', null, 'row-title'), src = el('p', 'Sources: ', 'how');
+        title.append(...main);
+        src.append(sourceLinks(sources.sources, sources.sourceTitles));
+        return listRow([title, el('p', reason ?? '', 'how'), src], removeButton(kind, id, words));
       };
       const go = (name, eid) => button(name, () => { select(eid, 'explore'); showTab('graph'); }, 'link');
       const box = el('details');
@@ -90,10 +90,11 @@ export function setupExplore(pane, { showTab, openConsole }) {
       for (const x of a.ranges) into(x, item([badge(), ' ', go(x.marker.name, x.marker.eid), `: ${x.name}`], x.reason, x, 'range', x.id, `the range ${x.name}`));
       const WHY = { document: 'named in a document or entry', expand: 'expanded', chat: 'asked in the chat', range: 'range lookup' };
       for (const [run, g] of [...runs.entries()].sort((p, q) => (q[1].at ?? '').localeCompare(p[1].at ?? ''))) {
-        const head = el('p', null, 'small');
         const words = `${(g.at ?? '').slice(0, 10)} · ${WHY[g.by] ?? g.by ?? ''}${g.topic ? ` · ${g.topic}` : ''}`;
-        head.append(el('b', words), ` (${g.items.length} item${g.items.length === 1 ? '' : 's'}) `, button('Undo this run', () => removeItem('run', run, `everything from this run (${words})`)));
-        const ul = el('ul', null, 'obs-list');
+        const head = el('div', null, 'run-head'), what = el('p');
+        what.append(el('b', words), el('span', `${g.items.length} item${g.items.length === 1 ? '' : 's'}`, 'type'));
+        head.append(what, iconButton('undo', 'Undo this run: remove everything it added', () => removeItem('run', run, `everything from this run (${words})`)));
+        const ul = el('ul', null, 'rows');
         ul.append(...g.items);
         box.append(head, ul);
       }

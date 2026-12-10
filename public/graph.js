@@ -5,7 +5,7 @@ import { selection, select, explore } from './selection.js';
 import { asOf, today } from './time.js';
 import { el, getJson } from './util.js';
 import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES, STATUS_WORDS, AI_OBS_LABEL, shown, DOC_KINDS } from './shared.js';
-import { badge, growControls, runGrowth, showRun, removeItem, provenance, sourceLinks, isAiAdded } from './grow.js';
+import { badge, growControls, runGrowth, showRun, removeItem, removeButton, row as listRow, provenance, sourceLinks, isAiAdded } from './grow.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const PER_GROUP = 8; // drawn per group; the rest sit behind a "+k more" node
@@ -521,10 +521,9 @@ export function showGraph(svgBox, legend, details) {
   const value = rangeValue;
   const same = (a, b) => a && b && a.sex === b.sex && a.ageMin === b.ageMin;
   // A band added by an AI lookup says so, with its sources and a remove button. No band for this person: offer the lookup.
-  const removeButton = (kind, id, words, label = 'Remove') => { const b = el('button', label, 'chip'); b.type = 'button'; b.title = `Remove ${words} (AI-added)`; b.addEventListener('click', () => removeItem(kind, id, words)); return b; };
   const aiBand = (r) => {
     const box = el('div', null, 'how');
-    box.append(badge(), ` ${r.withNewTest ? 'Added with this AI-added test. ' : ''}${r.reason ?? ''} Sources: `, sourceLinks(r.sources, r.sourceTitles), ' ', removeButton('range', r.id, `the range ${r.name}`, 'Remove this range'));
+    box.append(badge(), ` ${r.withNewTest ? 'Added with this AI-added test. ' : ''}${r.reason ?? ''} Sources: `, sourceLinks(r.sources, r.sourceTitles), ' ', removeButton('range', r.id, `the range ${r.name}`));
     return box;
   };
   function rangeRows({ applicable, all, age }, dl, node) {
@@ -545,21 +544,21 @@ export function showGraph(svgBox, legend, details) {
     dl.append(el('dt', 'All ranges'), dd);
   }
 
+  // A neighbour per row: its name and type, its labels, how it is linked; remove (AI-added only) on the right.
   function nodeList(items, more) {
-    const ul = el('ul');
+    const ul = el('ul', null, 'rows');
     for (const n of items) {
-      const li = el('li');
-      const b = el('button', nameOf(n), 'link');
+      const b = el('button', nameOf(n), 'link name');
       b.addEventListener('click', () => select(n.id, 'graph'));
-      li.append(b, ' ', el('span', n.labels.join(', '), 'muted'));
-      if (n.ai) li.append(' ', badge());
+      const title = el('div', null, 'row-title'), main = [title];
+      title.append(b, el('span', n.labels.join(', '), 'type'));
+      const tags = [n.ai && badge(), n.aiLink && el('span', 'AI-added link', 'ai-added'), n.labels.includes('Observation') && el('span', AI_OBS_LABEL, 'ai-badge')].filter(Boolean);
+      if (tags.length) { const t = el('div', null, 'tags'); t.append(...tags); main.push(t); }
+      if (n.how) main.push(el('p', n.how, 'how'));
+      if (n.loop) main.push(el('p', `Part of a feedback loop (${n.loop}): a high value can be the body compensating.`, 'how loop'));
       // An AI-added range is removed as a range (its link is part of it), never as a bare link.
-      if (n.ai && n.labels.includes('Range')) li.append(' ', removeButton('range', n.id, `the range ${nameOf(n)}`, 'Remove this range'));
-      if (n.aiLink) { const x = el('div', null, 'how'); x.append(el('span', 'AI-added link', 'ai-added'), ' ', removeButton('link', n.aiLink, `the link to ${nameOf(n)}`)); li.append(x); }
-      if (n.labels.includes('Observation')) li.append(' ', el('span', AI_OBS_LABEL, 'ai-badge'));
-      if (n.how) li.append(el('div', n.how, 'how'));
-      if (n.loop) li.append(el('div', `Part of a feedback loop (${n.loop}): a high value can be the body compensating.`, 'how loop'));
-      ul.append(li);
+      const range = n.ai && n.labels.includes('Range');
+      ul.append(listRow(main, range ? removeButton('range', n.id, `the range ${nameOf(n)}`) : n.aiLink && removeButton('link', n.aiLink, `the link to ${nameOf(n)}`)));
     }
     if (more) ul.append(more);
     return ul;
@@ -638,7 +637,6 @@ export function showGraph(svgBox, legend, details) {
     if (p.description) parts.push(el('p', p.description, 'description'));
     if (actions) parts.push(actions.panel);
     parts.push(dl);
-    if (added) { const r = el('p'); r.append(removeButton('node', p.id ?? node.id, `${nameOf(node)} and its AI-added links`)); parts.push(r); }
     for (const g of groups) {
       const section = el('section');
       section.dataset.group = `${g.type}:${g.out}`;
@@ -665,6 +663,7 @@ export function showGraph(svgBox, legend, details) {
     whatif: ICONS.Marker,
     trace: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.5M8.2 13.2l7.6 4.5"/>',
     expand: '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>',
+    remove: '<path d="M4 7h16M9 7V4.5h6V7M6 7l1 12.5h10L18 7M10 11v5.5M14 11v5.5"/>',
   };
   function nodeActions(node, groups, latest) {
     const bar = el('div', null, 'node-actions'), panel = el('div', null, 'node-actions-panel'), inner = el('div');
@@ -737,6 +736,7 @@ export function showGraph(svgBox, legend, details) {
       item('expand', 'Expand', 'Add more of what connects to this, with AI', opens(grow));
       bar.lastChild.setAttribute('aria-expanded', 'false');
     }
+    if (isAiAdded(node.properties)) item('remove', 'Remove', `Remove ${nameOf(node)} and its AI-added links`, () => removeItem('node', node.properties.id ?? node.id, `${nameOf(node)} and its AI-added links`));
     if (!bar.children.length) return null;
     return { bar, panel };
   }
