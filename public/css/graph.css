@@ -20,7 +20,7 @@
 #legend .raises { color: var(--raises); } #legend .lowers { color: var(--lowers); }
 #legend .ico { margin-right: 5px; vertical-align: -3px; }
 .badge { white-space: nowrap; display: inline-block; vertical-align: 2px; margin-left: 4px; padding: 1px 8px; border-radius: var(--pill); font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); }
-#details .description { margin: 4px 0 0; }
+#details .description { margin: 8px 0 0; font-size: 15px; line-height: 1.55; }
 #details .how { color: var(--muted); font-size: 12px; margin: 0 0 3px; }
 #details .loop { color: var(--accent-ink); }
 #details .range { color: var(--raises); font-weight: 600; }
@@ -41,7 +41,13 @@
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
 #details { padding: 18px 24px 24px; overflow: auto; }
 #details > p, #details li { max-width: 68ch; }
-#details h2 { margin: 0 0 4px; font-size: 13px; letter-spacing: .26em; }
+/* The head of the details: kind and provenance small, then the name large and light (the voice of .value-block .big). */
+#details .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 6px; }
+#details .eyebrow .label { font-size: 11px; color: var(--muted); }
+#details .eyebrow .badge { margin: 0; vertical-align: 0; }
+#details h2 { margin: 0; font-size: 28px; font-weight: 300; line-height: 1.2; letter-spacing: -.01em; text-transform: none; }
+#details h2::first-letter { text-transform: uppercase; }
+#details > dl { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); gap: 6px 24px; }
 #details h3 { margin: 20px 0 4px; }
 #details ul { margin: 0; padding-left: 18px; }
 .value-block { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 4px 0 6px; }
@@ -119,17 +125,19 @@ ul.rows .row[aria-expanded=true] > .line { cursor: pointer; }
 :is(#graph, .chain) .pill { transition: fill var(--dur-quick) var(--ease), stroke var(--dur-quick) var(--ease); }
 :is(#graph, .chain) .nb:hover .pill { fill: var(--raised); }
 .pane-head p, .value-block { animation: fade-in var(--dur-fast) var(--ease); }
-/* The selected node's actions: a row of icon buttons, each a round well with its name under it. The ones that open
-   choices press in while open; the choices grow in under the row (grid rows 0fr to 1fr, so no height is measured). */
-.node-actions { display: flex; gap: 4px; margin: 16px 0 0 -10px; }
-.node-actions button { display: grid; justify-items: center; gap: 9px; min-width: 84px; padding: 4px 10px 6px; border-radius: 16px; background: none; box-shadow: none; color: var(--muted); font-size: 11px; letter-spacing: var(--track); transform: none; }
+/* The selected node's actions: round icon buttons beside its name. The ones that open choices press in while open;
+   the choices grow in under the description (grid rows 0fr to 1fr, so no height is measured). */
+.node-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.node-head > div:first-child { min-width: 0; }
+.node-actions { display: flex; flex: none; gap: 4px; margin: 2px -6px 0 0; }
+.node-actions button { display: grid; justify-items: center; gap: 7px; min-width: 58px; padding: 0 4px; border-radius: 12px; background: none; box-shadow: none; color: var(--muted); font-size: 9px; letter-spacing: var(--track-tight); white-space: nowrap; transform: none; transition: color var(--dur-fast) var(--ease); }
+.node-actions i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-quick) var(--ease); }
+.node-actions svg { width: 18px; height: 18px; stroke-width: 1.5; }
 .node-actions button:hover { box-shadow: none; color: var(--text); }
-.node-actions i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-quick) var(--ease); }
-.node-actions svg { stroke-width: 1.4; }
-.node-actions button:hover i { box-shadow: var(--shadow-hover); }
+.node-actions button:hover i { box-shadow: var(--shadow-hover); background: var(--accent-soft); color: var(--accent-ink); transform: translateY(-1px); }
 .node-actions button:active i { transform: scale(.95); }
-.node-actions button[aria-expanded=true] { color: var(--text); }
-.node-actions button[aria-expanded=true] i { background: var(--bg); box-shadow: var(--shadow-inset); color: var(--accent-ink); }
+.node-actions button[aria-expanded=true] { color: var(--accent-ink); }
+.node-actions button[aria-expanded=true] i { background: var(--bg); box-shadow: var(--shadow-inset); color: var(--accent-ink); transform: none; }
 .node-actions-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-fast) var(--ease); }
 .node-actions-panel[data-open=true] { grid-template-rows: 1fr; }
 .node-actions-panel > div { overflow: hidden; min-height: 0; opacity: 0; filter: blur(var(--m-blur)); transition: opacity var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }

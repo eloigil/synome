@@ -539,7 +539,6 @@ export function showGraph(svgBox, legend, details) {
       dl.append(el('dt', 'File'), dd);
     }
     if (typeof p.fma === 'string') row(idLabel(p.fma), p.fma);
-    row('Type', node.labels.join(', '));
     if (p.aliases?.length) row('Also called', p.aliases.join(', '));
     if (p.unit) row('Unit', p.altUnit ? `${p.unit} (× ${p.altFactor} = ${p.altUnit})` : p.unit);
     if (p.panel) row('Test group', p.panel);
@@ -565,16 +564,22 @@ export function showGraph(svgBox, legend, details) {
       const on = meshes.shownOn?.length ? `, shown on: ${meshes.shownOn.slice(0, 4).join(', ')}${meshes.shownOn.length > 4 ? ` and ${meshes.shownOn.length - 4} more` : ''}` : '';
       row('In 3D', `${meshes.count} part${meshes.count === 1 ? '' : 's'}${on}`);
     }
-    const title = el('h2', nameOf(node));
-    if (seed) title.append(' ', el('span', 'AI-drafted, unverified', 'badge'));
-    if (added) title.append(' ', badge());
-    if (mine) title.append(' ', el('span', 'Your data', 'badge user'));
-    if (node.labels.includes('Observation')) title.append(' ', el('span', AI_OBS_LABEL, 'ai-badge'));
-    const parts = [title];
+    // The head: what kind of thing it is and where it comes from, small, over its name, large.
+    const eyebrow = el('p', null, 'eyebrow');
+    eyebrow.append(el('span', node.labels.join(' · '), 'label'));
+    if (seed) eyebrow.append(el('span', 'AI-drafted, unverified', 'badge'));
+    if (added) eyebrow.append(badge());
+    if (mine) eyebrow.append(el('span', 'Your data', 'badge user'));
+    if (node.labels.includes('Observation')) eyebrow.append(el('span', AI_OBS_LABEL, 'ai-badge'));
+    const actions = nodeActions(node, groups, latest);
+    const name = el('div'), head = el('div', null, 'node-head');
+    name.append(eyebrow, el('h2', nameOf(node)));
+    head.append(name);
+    if (actions) head.append(actions.bar);
+    const parts = [head];
     if (hero) parts.push(hero);
     if (p.description) parts.push(el('p', p.description, 'description'));
-    const actions = nodeActions(node, groups, latest);
-    if (actions) parts.push(actions);
+    if (actions) parts.push(actions.panel);
     parts.push(dl);
     if (added) { const r = el('p'); r.append(removeButton('node', p.id ?? node.id, `${nameOf(node)} and its AI-added links`)); parts.push(r); }
     for (const g of groups) {
@@ -594,7 +599,7 @@ export function showGraph(svgBox, legend, details) {
     details.replaceChildren(...parts);
   }
 
-  // The actions of the selected node, as a row of icons: What if and Trace back (knowledge nodes in the causal
+  // The actions of the selected node, as a row of icons beside its name: What if and Trace back (knowledge nodes in the causal
   // network; a marker through what it measures; seed or added later) and Expand (knowledge nodes and body parts).
   // Each shows only where it applies; a node with none has no row. What if and Expand open their choices under the
   // row; Trace back goes straight to Explore.
@@ -605,7 +610,7 @@ export function showGraph(svgBox, legend, details) {
     expand: '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>',
   };
   function nodeActions(node, groups, latest) {
-    const bar = el('div', null, 'node-actions'), panel = el('div', null, 'node-actions-panel'), inner = el('div'), box = el('div');
+    const bar = el('div', null, 'node-actions'), panel = el('div', null, 'node-actions-panel'), inner = el('div');
     panel.append(inner);
     inner.inert = true;
     bar.setAttribute('role', 'group');
@@ -639,7 +644,7 @@ export function showGraph(svgBox, legend, details) {
       panel.dataset.open = 'true';
       content.querySelector('button, input')?.focus({ preventScroll: true });
     };
-    box.addEventListener('keydown', (e) => {
+    for (const x of [bar, panel]) x.addEventListener('keydown', (e) => {
       const b = e.key === 'Escape' && bar.querySelector('[aria-expanded=true]');
       if (b) { e.stopPropagation(); close(); b.focus(); }
     });
@@ -676,8 +681,7 @@ export function showGraph(svgBox, legend, details) {
       bar.lastChild.setAttribute('aria-expanded', 'false');
     }
     if (!bar.children.length) return null;
-    box.append(bar, panel);
-    return box;
+    return { bar, panel };
   }
 
   // Expand one group in the details list (a hub can have hundreds of neighbours; the graph keeps its cap).
