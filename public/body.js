@@ -297,7 +297,12 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   const list = el('div', null, 'list');
   systemsList.append(rail, list);
   for (const p of atlas.parts) counts[p.system] = (counts[p.system] ?? 0) + 1;
-  for (const system of Object.keys(counts).sort()) {
+  // Outer to inner, the order you would peel them to reach a part: skin, then the body wall, the vessels and nerves
+  // through it, then the organs. A system not named here comes last.
+  const OUTER_TO_INNER = ['integumentary', 'sensory', 'muscular', 'connective', 'skeletal', 'venous', 'arterial', 'lymphatic', 'nervous',
+    'respiratory', 'cardiac', 'digestive', 'endocrine', 'urinary', 'reproductive'];
+  const depth = (s) => (OUTER_TO_INNER.includes(s) ? OUTER_TO_INNER.indexOf(s) : OUTER_TO_INNER.length);
+  for (const system of Object.keys(counts).sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))) {
     const label = el('label');
     const toggle = el('input');
     toggle.type = 'checkbox';
