@@ -85,6 +85,10 @@
 /* Explore: what if and trace-back. One column to read down: where you came from, the question, the answer in a
    sentence, the controls, then the rows. The picked row opens its path in place. */
 #explore-pane { overflow: auto; min-height: 0; }
+/* A refinement loading (explore.js): the results dim in place; nothing moves. */
+#explore-pane .explore-list { transition: opacity var(--dur-fast) var(--ease); }
+#explore-pane.busy .explore-list { opacity: .45; pointer-events: none; }
+#explore-pane.busy { cursor: progress; }
 .explore-head { padding: 14px 24px 6px; max-width: 74ch; }
 .explore-head .back { display: inline-block; margin-bottom: 10px; color: var(--muted); font-size: 12px; text-decoration: none; }
 .explore-head .back:hover { color: var(--accent-ink); }

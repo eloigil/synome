@@ -118,15 +118,18 @@ export function setupExplore(pane, { showTab, openConsole }) {
     } catch (err) { added.replaceChildren(el('p', err.message, 'err small')); }
   }
   loadAdded();
-  selection.addEventListener('knowledge', () => { loadAdded(); if (current) load(); });
+  selection.addEventListener('knowledge', () => { loadAdded(); if (current) load(true); });
   selection.addEventListener('hypotheses', loadHypotheses);
   selection.addEventListener('explore', ({ detail }) => { current = { hops: 3, ...detail }; showTab('explore'); load(); });
-  asOf.addEventListener('change', () => { if (current) load(); });
+  asOf.addEventListener('change', () => { if (current) load(true); });
 
-  async function load() {
+  // A new question clears the pane while it loads. A refinement of the one on show (steps, direction, AI observations,
+  // the date, knowledge added) keeps everything in place and only dims the results until the new ones arrive.
+  async function load(refine = false) {
     const mine = ++request;
     const { mode, id, dir, hops } = current;
-    head.replaceChildren(el('p', 'Following the paths…', 'muted waiting'));
+    if (refine && data) pane.classList.add('busy');
+    else head.replaceChildren(el('p', 'Following the paths…', 'muted waiting'));
     try {
       const r = await getJson(`/api/${mode}?id=${encodeURIComponent(id)}&dir=${dir}&hops=${hops}&date=${asOf.date}${withObs ? '&obs=1' : ''}`);
       if (mine !== request) return;
@@ -138,7 +141,7 @@ export function setupExplore(pane, { showTab, openConsole }) {
       clearPath();
       head.replaceChildren(el('p', err.message, 'err'));
       list.replaceChildren();
-    }
+    } finally { if (mine === request) pane.classList.remove('busy'); }
   }
 
   function controls() {
@@ -149,17 +152,17 @@ export function setupExplore(pane, { showTab, openConsole }) {
     seg.setAttribute('aria-label', 'How many steps to follow');
     seg.append(el('span', 'Steps', 'muted'));
     for (let i = 1; i <= data.maxHops; i++) {
-      const b = button(String(i), () => { current.hops = i; load(); });
+      const b = button(String(i), () => { current.hops = i; load(true); });
       b.title = `Follow up to ${plural(i, 'step')}`;
       b.setAttribute('aria-pressed', String(i === data.hops));
       seg.append(b);
     }
     box.append(seg);
-    if (data.mode === 'whatif') box.append(button(`Switch to ${stateWord(data.start.type, current.dir === 'high' ? -1 : 1)}`, () => { current.dir = current.dir === 'high' ? 'low' : 'high'; load(); }));
+    if (data.mode === 'whatif') box.append(button(`Switch to ${stateWord(data.start.type, current.dir === 'high' ? -1 : 1)}`, () => { current.dir = current.dir === 'high' ? 'low' : 'high'; load(true); }));
     const sw = el('label');
     const cb = el('input');
     cb.type = 'checkbox'; cb.checked = withObs;
-    cb.addEventListener('change', () => { withObs = cb.checked; load(); });
+    cb.addEventListener('change', () => { withObs = cb.checked; load(true); });
     sw.append(cb, ' AI observations');
     sw.title = 'Include AI observations beside the rows. They are never counted and are not a diagnosis.';
     box.append(sw, button('Show the query', () => openConsole(data.cypher), 'link'));
@@ -170,6 +173,9 @@ export function setupExplore(pane, { showTab, openConsole }) {
 
   // Compact: title, (heading and notice), summary, the person's recorded state, controls; the rest behind a <details>.
   function render() {
+    // Redrawn in place: the notes stay open if they were, and the control in use keeps the focus.
+    const wasOpen = head.querySelector('details.notes')?.open ?? false;
+    const focused = head.contains(document.activeElement) ? (document.activeElement.getAttribute('aria-label') ?? document.activeElement.title ?? document.activeElement.textContent) : null;
     const s = data.start;
     const presence = ['Medication', 'Condition', 'Symptom'].includes(s.type);
     const title = data.mode === 'whatif' ? `What if ${s.name} ${presence ? 'is' : 'were'} ${s.state}` : `Trace back: ${s.name}${presence ? '' : ` (${s.state})`}`;
@@ -190,8 +196,10 @@ export function setupExplore(pane, { showTab, openConsole }) {
     more.append(el('summary', data.mode === 'traceback' ? 'How is this ranked?' : 'Notes'));
     if (data.mode === 'traceback') more.append(el('p', data.order));
     more.append(el('p', notes.join(' ')));
+    more.open = wasOpen;
     parts.push(more);
     head.replaceChildren(...parts);
+    if (focused) [...head.querySelectorAll('button, input')].find((x) => (x.getAttribute('aria-label') ?? x.title ?? x.textContent) === focused)?.focus({ preventScroll: true });
     clearPath();
     list.replaceChildren(...(data.mode === 'whatif' ? whatIfRows() : traceRows()));
   }
