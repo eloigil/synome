@@ -756,6 +756,7 @@ export function showGraph(svgBox, legend, details) {
       Object.assign(interest, { type: 'text', maxLength: 200, placeholder: 'Optional: what interests you, e.g. genes, drug interactions' });
       interest.setAttribute('aria-label', 'What you are interested in (optional)');
       const grow = growControls('Expand with AI', async (webSearch) => {
+        close(); // the run goes on in the background (the spinner beside the tabs): the form folds away
         await runGrowth({ mode: 'expand', id: node.id, interest: interest.value.trim() || undefined, webSearch }, `Expanding ${nameOf(node)}`, { background: true });
       }, { extra: interest });
       item('expand', 'Expand', 'Add more of what connects to this, with AI', opens(grow));
