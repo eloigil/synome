@@ -5,7 +5,7 @@ import { selection, select, explore } from './selection.js';
 import { asOf, today } from './time.js';
 import { el, getJson } from './util.js';
 import { statusText, valueWithUnit, stateWord, CAUSAL_TYPES, STATUS_WORDS, AI_OBS_LABEL, shown, DOC_KINDS } from './shared.js';
-import { badge, growControls, runGrowth, showRun, removeItem, removeButton, row as listRow, provenance, sourceLinks, isAiAdded } from './grow.js';
+import { badge, growControls, runGrowth, removeItem, removeButton, row as listRow, provenance, sourceLinks, isAiAdded } from './grow.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const PER_GROUP = 8; // drawn per group; the rest sit behind a "+k more" node
@@ -559,8 +559,7 @@ export function showGraph(svgBox, legend, details) {
     else {
       now.append(el('span', `No range in the graph for your sex and age (${age}).`, 'muted'));
       now.append(growControls('Look up the range', async (webSearch) => {
-        const r = await runGrowth({ mode: 'range', markerId: node.id, date: asOf.date, webSearch }, `Looking up a normal range for ${nameOf(node)}`);
-        if (r) showRun(r);
+        await runGrowth({ mode: 'range', markerId: node.id, date: asOf.date, webSearch }, `Looking up a normal range for ${nameOf(node)}`, { background: true });
       }, { range: true }));
     }
     dl.append(el('dt', 'Normal for you'), now);
@@ -757,8 +756,7 @@ export function showGraph(svgBox, legend, details) {
       Object.assign(interest, { type: 'text', maxLength: 200, placeholder: 'Optional: what interests you, e.g. genes, drug interactions' });
       interest.setAttribute('aria-label', 'What you are interested in (optional)');
       const grow = growControls('Expand with AI', async (webSearch) => {
-        const r = await runGrowth({ mode: 'expand', id: node.id, interest: interest.value.trim() || undefined, webSearch }, `Expanding ${nameOf(node)}`);
-        if (r) showRun(r);
+        await runGrowth({ mode: 'expand', id: node.id, interest: interest.value.trim() || undefined, webSearch }, `Expanding ${nameOf(node)}`, { background: true });
       }, { extra: interest });
       item('expand', 'Expand', 'Add more of what connects to this, with AI', opens(grow));
       bar.lastChild.setAttribute('aria-expanded', 'false');

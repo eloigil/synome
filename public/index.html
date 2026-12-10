@@ -48,10 +48,14 @@
 <main id="body-view" role="tabpanel" aria-labelledby="view-body">
   <div id="view"><div id="systems" aria-label="Show or hide body systems"></div><div id="status">Loading…</div><div id="tint" hidden></div></div>
   <div id="right">
-    <div class="tabs" role="tablist">
-      <button type="button" role="tab" id="tab-graph" aria-controls="graph-pane" aria-selected="true">Graph</button>
-      <button type="button" role="tab" id="tab-records" aria-controls="records-pane" aria-selected="false">My records</button>
-      <button type="button" role="tab" id="tab-explore" aria-controls="explore-pane" aria-selected="false">Explore</button>
+    <div class="tabs-row">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tab-graph" aria-controls="graph-pane" aria-selected="true">Graph</button>
+        <button type="button" role="tab" id="tab-records" aria-controls="records-pane" aria-selected="false">My records</button>
+        <button type="button" role="tab" id="tab-explore" aria-controls="explore-pane" aria-selected="false">Explore</button>
+      </div>
+      <!-- Knowledge being added in the background (grow.js): a spinner while it runs, then what was added. -->
+      <button id="bg-task" type="button" hidden aria-live="polite"><span class="bg-spin" aria-hidden="true"></span><svg class="bg-done" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="bg-text"></span></button>
     </div>
     <section id="graph-pane" role="tabpanel" aria-labelledby="tab-graph">
       <div id="graph"><p class="hint">Click a body part or search to explore its graph neighbourhood.<br>Untick systems (skin, muscles) to reach inner parts.</p></div>

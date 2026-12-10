@@ -5,7 +5,7 @@ import { asOf, recordsChanged, today } from './time.js';
 import { openConfirm } from './confirm.js';
 import { el, getJson, postJson, ask, flash } from './util.js';
 import { DOC_KINDS, MAX_FILE, MAX_FILE_TEXT, AI_OBS_LABEL, statusText, valueWithUnit } from './shared.js';
-import { runGrowth, showRun, growDialog } from './grow.js';
+import { runGrowth, growDialog } from './grow.js';
 
 const SECTIONS = [
   ['result', 'Lab results', ['Date', 'Marker', 'Value', 'Status', 'Range from']],
@@ -204,8 +204,7 @@ export function setupRecords(pane, { showTab, docDialog }) {
         if (r.kind === 'result' && r.target && r.status === 'unknown' && r.rangeSource === 'none' && r.value != null && !r.target.otherSex) {
           const b = button('Find the normal range', () => growDialog('Look up the normal range?', [`${r.target.name}: your report printed no range and the graph has none for your sex and age.`,
             'A range found is saved as AI-added knowledge with its sources (you can remove it), and your results are checked against it.'], 'Look it up', async (webSearch) => {
-            const g = await runGrowth({ mode: 'range', markerId: r.target.id, date: r.date, webSearch }, `Looking up a normal range for ${r.target.name}`);
-            if (g) showRun(g);
+            await runGrowth({ mode: 'range', markerId: r.target.id, date: r.date, webSearch }, `Looking up a normal range for ${r.target.name}`, { background: true });
           }, { range: true }));
           if (!aiOn) { b.disabled = true; b.title = 'Needs an Anthropic API key in .env.'; }
           actions.push(b);

@@ -159,9 +159,39 @@ dialog.ask .buttons, .dialog-buttons { display: flex; gap: 8px; justify-content:
 #doc-dialog textarea { width: 100%; min-height: 90px; }
 /* Knowledge added by AI on demand (grow.js): distinct from the seed's "AI-drafted" badge and from "Your data". */
 .grow-controls { margin: 4px 0; } .grow-controls p { margin: 2px 0 0; } .grow-controls input[type=text] { width: min(320px, 100%); margin: 0 6px 4px 0; }
-dialog.grow-run { width: min(640px, 94vw); max-height: 88vh; overflow: auto; } dialog.grow-run h2 { margin: 0 0 6px; font-size: 17px; } dialog.grow-run h3 { margin: 12px 0 2px; font-size: 14px; }
-dialog.grow-run ul { margin: 0; padding-left: 18px; } dialog.grow-run li { margin: 4px 0; } dialog.grow-run .how { color: var(--muted); font-size: 12px; }
-dialog.grow-run a, #details a, .hyps a { color: var(--user); }
+#details a, .hyps a { color: var(--user); }
+/* What a run added (grow.js showRun): a head with the count, a scrolling body, a footer with Undo and the cost. */
+dialog.grow-run { width: min(620px, 94vw); max-height: 86vh; padding: 0; }
+dialog.grow-run[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.run-top { position: relative; padding: 22px 28px 14px; }
+.run-close { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--muted); }
+.run-close:hover { background: var(--raised); color: var(--text); }
+.run-eyebrow { margin: 0 40px 6px 0; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: var(--track-tight); }
+.run-count { margin: 0; color: var(--muted); font-size: 15px; }
+.run-count b { color: var(--text); font-size: 34px; font-weight: 300; letter-spacing: -.02em; }
+.run-body { overflow: auto; padding: 0 28px 8px; }
+.run-summary { margin: 0; font-size: 14px; line-height: 1.6; text-wrap: pretty; }
+.run-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 4px; padding: 0; list-style: none; }
+.run-facts li { padding: 3px 10px; border-radius: var(--pill); background: var(--bg); color: var(--muted); font-size: 11.5px; }
+.run-facts li.warn { color: var(--accent-ink); background: var(--accent-soft); }
+dialog.grow-run h3 { display: flex; align-items: center; gap: 8px; margin: 22px 0 4px; font-size: 11px; }
+dialog.grow-run h3 .n { padding: 0 7px; border-radius: var(--pill); background: var(--bg); color: var(--muted); font-size: 10.5px; letter-spacing: 0; }
+.run-list { margin: 0; padding: 0; list-style: none; }
+.run-list li { padding: 10px 0; border-top: 1px solid var(--line); }
+.run-list li:first-child { border-top: 0; }
+.run-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.run-title .run-name { color: var(--text); font-size: 14px; text-decoration-color: var(--line); }
+.run-title .run-name:hover { color: var(--accent-ink); }
+.run-type { color: var(--muted); font-size: 12px; }
+.run-why { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; max-width: 68ch; }
+.run-sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.run-sources a { padding: 1px 8px; border-radius: 6px; background: var(--bg); color: var(--user); font-size: 11px; text-decoration: none; }
+.run-sources a:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.run-sources .none { color: var(--muted); font-size: 11px; }
+.run-notes { margin-top: 18px; color: var(--muted); font-size: 12px; } .run-notes summary { cursor: pointer; } .run-notes ul { margin: 6px 0 0; padding-left: 18px; }
+.run-foot { display: flex; align-items: center; gap: 12px; padding: 14px 28px 18px; border-top: 1px solid var(--line); }
+.run-foot .run-cost { margin: 0 auto 0 0; color: var(--muted); font-size: 11px; }
+.run-foot .err { margin: 0; }
 .ai-badge { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; color: var(--ai-obs); background: var(--panel); box-shadow: var(--shadow-raised); white-space: nowrap; }
 .chat-obs { box-shadow: var(--shadow-inset); border-radius: 10px; padding: 6px 8px; margin: 6px 0; }
 .msg.ai-observed { border-left: 3px solid var(--ai-obs); padding-left: 8px; }
@@ -170,7 +200,16 @@ dialog.grow-run a, #details a, .hyps a { color: var(--user); }
 .confirm-side img { max-width: 100%; display: block; }
 .confirm-side pre { max-height: 62vh; overflow: auto; font: 12px/1.4 ui-monospace, Menlo, monospace; background: var(--bg); box-shadow: var(--shadow-inset); border-radius: 10px; padding: 8px; }
 .confirm-side object { width: 100%; height: 62vh; display: block; border: 0; border-radius: 10px; }
+/* Adding knowledge in progress (grow.js progressSheet): a spinner, the task and the time so far. */
 dialog.reading { width: min(420px, 92vw); }
+.reading-head { display: flex; align-items: center; gap: 12px; }
+.reading-head h2 { flex: 1; margin: 0; font-size: 13px; }
+.reading-head .elapsed { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+dialog.reading .what { margin: 14px 0 4px; font-size: 15px; }
+.reading-head ~ p.muted { margin: 0 0 18px; }
+.spin, .bg-spin { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent-ink); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin, .bg-spin { animation-duration: 2.4s; } }
 .flag { font-size: 11px; padding: 0 8px; border-radius: var(--pill); background: var(--accent-soft); color: var(--accent-ink); white-space: nowrap; }
 .confirm-split { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; min-height: 0; overflow: hidden; }
 .confirm-split .confirm-body { overflow: auto; }

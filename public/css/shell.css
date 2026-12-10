@@ -123,6 +123,17 @@ body > header h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing:
 #demo-banner .demo-act:focus-visible { outline: 1.5px solid #e8e9ec; outline-offset: 1px; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; padding: 0 32px; min-height: 0; }
 #right { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+/* The pane tabs, then (while knowledge is added in the background) a small spinner that opens its progress, and
+   afterwards "✓ N added", which opens the result. */
+.tabs-row { display: flex; align-items: center; gap: 6px; }
+#bg-task { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 4px; padding: 4px 10px 4px 8px; border-radius: var(--pill); background: none; box-shadow: none; color: var(--muted); font-size: 11px; letter-spacing: var(--track-tight); animation: fade-in var(--dur-fast) var(--ease); }
+#bg-task[hidden] { display: none; }
+#bg-task:hover { background: var(--raised); color: var(--text); box-shadow: none; }
+#bg-task .bg-spin { width: 12px; height: 12px; border-width: 1.5px; }
+#bg-task .bg-done { display: none; color: var(--raises); }
+#bg-task[data-state=done] .bg-spin { display: none; }
+#bg-task[data-state=done] .bg-done { display: block; }
+#bg-task[data-state=done] { color: var(--text); }
 /* The tab labels start where the panes' content does (24px in; the buttons have 10px of their own). */
 .tabs { display: flex; gap: 8px; padding: 6px 0 10px; margin-left: 14px; }
 /* underlined tabs; the underline is drawn inside the rounded corners so the hover lift has no sharp edge */

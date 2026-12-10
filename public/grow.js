@@ -58,7 +58,6 @@ export function sourceLinks(urls = [], titles = []) {
   });
   return box;
 }
-const sourcesOf = (list) => sourceLinks(list.map((s) => s.url), list.map((s) => s.title));
 
 // A button with its web search switch (on by default, per query) and the privacy line. onRun(webSearch) does the work.
 // Without a key: disabled, with the reason. `range`: the range lookup's own privacy line (it sends age and sex).
@@ -74,61 +73,142 @@ export function growControls(label, onRun, { extra = null, range = false } = {})
   return box;
 }
 
-// Run one growth request with a cancellable "working" dialog. Resolves to the result, or null (failed, cancelled).
-export async function runGrowth(body, what) {
-  const box = el('dialog', null, 'reading');
-  const stop = button('Cancel', () => { stop.disabled = true; postJson('/api/grow/stop', {}).catch(() => {}); }, 'secondary');
-  box.addEventListener('cancel', (e) => e.preventDefault());
-  box.append(el('h2', 'Adding knowledge…'), el('p', `${what}${body.webSearch === false ? ' (no web search)' : ' (with web search)'}. This can take a minute.`, 'muted'), stop);
-  document.body.append(box);
-  box.showModal();
-  try {
-    const r = await postJson('/api/grow', body);
-    if (r.nodes.length || r.links.length || r.ranges.length) { knowledgeChanged(); if (r.ranges.length) recordsChanged(); }
-    else if (r.topic) knowledgeChanged();
-    return r;
-  } catch (err) {
-    if (err.status === 499) flash('Cancelled: nothing was added.');
-    else await ask('Nothing was added', [err.message], 'OK');
-    return null;
-  } finally { box.close(); box.remove(); }
+// Run one growth request. In the foreground (the confirmation table, which needs the answer to go on) a progress sheet
+// covers the page until it is done. In the background (expand, range lookups) the page stays usable: a spinner beside
+// the pane tabs (#bg-task) shows it is running and opens the same sheet (hide it, or cancel the run); when it is done
+// the spinner turns into "✓ N added", which opens what was added. The server runs one at a time. Resolves to the
+// result, or null (failed, cancelled).
+const task = { run: null, sheet: null, result: null };
+const indicator = () => document.getElementById('bg-task');
+function showIndicator(state, text) {
+  const b = indicator();
+  if (!b) return;
+  b.hidden = state === 'idle';
+  b.dataset.state = state;
+  b.querySelector('.bg-text').textContent = text;
+  b.title = state === 'running' ? 'Adding knowledge: show progress' : state === 'done' ? 'Show what was added' : '';
+}
+let wired = false;
+function wireIndicator() {
+  const b = indicator();
+  if (wired || !b) return;
+  wired = true;
+  b.addEventListener('click', () => {
+    if (b.dataset.state === 'running') task.sheet?.showModal();
+    else if (b.dataset.state === 'done' && task.result) { const r = task.result; task.result = null; showIndicator('idle', ''); showRun(r); }
+  });
+}
+const clock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function progressSheet(what, body, background) {
+  const d = el('dialog', null, 'reading');
+  const time = el('span', '0:00', 'elapsed');
+  const started = performance.now();
+  const tick = setInterval(() => { time.textContent = clock(performance.now() - started); }, 1000);
+  const stop = button('Cancel', () => { stop.disabled = true; stop.textContent = 'Cancelling…'; postJson('/api/grow/stop', {}).catch(() => {}); }, 'secondary');
+  const head = el('div', null, 'reading-head');
+  head.append(el('span', null, 'spin'), el('h2', 'Adding knowledge'), time);
+  const foot = el('div', null, 'dialog-buttons');
+  if (background) {
+    foot.append(stop, button('Keep working', () => d.close(), ''));
+  } else {
+    d.addEventListener('cancel', (e) => e.preventDefault()); // the page waits for it
+    foot.append(stop);
+  }
+  d.append(head, el('p', what, 'what'), el('p', `${body.webSearch === false ? 'Drafted from the AI\'s own knowledge, no web search.' : 'With web search.'} Usually under a minute.${background ? ' You can keep using Synome meanwhile.' : ''}`, 'muted small'), foot);
+  document.body.append(d);
+  return { d, done: () => { clearInterval(tick); d.close(); d.remove(); } };
+}
+export async function runGrowth(body, what, { background = false } = {}) {
+  if (background && task.run) { flash('Knowledge is already being added: wait for it to finish, or cancel it from the spinner beside the tabs.'); return null; }
+  const sheet = progressSheet(what, body, background);
+  if (background) { wireIndicator(); task.sheet = sheet.d; task.result = null; showIndicator('running', 'Adding knowledge'); }
+  else sheet.d.showModal();
+  const run = (async () => {
+    try {
+      const r = await postJson('/api/grow', body);
+      if (r.nodes.length || r.links.length || r.ranges.length) { knowledgeChanged(); if (r.ranges.length) recordsChanged(); }
+      else if (r.topic) knowledgeChanged();
+      return r;
+    } catch (err) {
+      if (err.status === 499) flash('Cancelled: nothing was added.');
+      else await ask('Nothing was added', [err.message], 'OK');
+      return null;
+    } finally { sheet.done(); }
+  })();
+  if (!background) return run;
+  task.run = run;
+  const r = await run;
+  task.run = null; task.sheet = null;
+  const n = r ? r.nodes.length + r.links.length + r.ranges.length : 0;
+  if (!r) showIndicator('idle', '');
+  else if (n) { task.result = r; showIndicator('done', `${n} added`); flash(`${what}: ${n} item${n === 1 ? '' : 's'} added. Open them from ✓ beside the tabs.`); }
+  else { task.result = r; showIndicator('done', 'Nothing new'); }
+  return r;
 }
 
-// The result panel of one run: what was added (each clickable, with reason and sources), what already existed,
-// disagreements with the graph, what was left out, Undo for the whole run, and the cost of the run.
+// The result of one run: how many items, the AI's summary, how it was drafted, then each kind of item as a row (its
+// name opens it, its reason, its sources as small site chips), what already existed, disagreements, notes; Undo for
+// the whole run and the cost in the footer.
 export function showRun(r) {
   const d = el('dialog', null, 'grow-run');
   d.setAttribute('aria-label', 'What was added');
   const n = r.nodes.length + r.links.length + r.ranges.length;
-  const parts = [el('h2', n ? `Added ${n} item${n === 1 ? '' : 's'} to the graph` : 'Nothing new was added')];
-  if (r.summary) parts.push(el('p', r.summary));
-  parts.push(el('p', `${n ? 'Saved now, each labelled AI-added with its reason; remove any of them from its details or the Explore tab. ' : ''}${!r.webSearch ? 'Web search was off: drafted from the AI\'s own knowledge.' : r.usage?.searches ? `Web search was on: ${r.usage.searches} search${r.usage.searches === 1 ? '' : 'es'}.` : 'Web search was on, but the AI did not search: items are drafted from memory.'} The biology is AI-drafted and unverified; not medical advice.`, 'muted small'));
-  const list = (title, items, line) => {
-    if (!items.length) return;
-    const ul = el('ul');
-    for (const x of items) { const li = el('li'); li.append(...line(x)); ul.append(li); }
-    parts.push(el('h3', title), ul);
+  const head = el('header', null, 'run-top'), body = el('div', null, 'run-body'), foot = el('footer', null, 'run-foot');
+  const close = button('', () => d.close(), 'run-close');
+  close.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  close.setAttribute('aria-label', 'Close');
+  const count = el('p', null, 'run-count');
+  count.append(el('b', n ? String(n) : '0'), el('span', n ? ` item${n === 1 ? '' : 's'} added to the graph` : ' items: nothing new was added'));
+  head.append(close, el('p', r.topic ? `Added knowledge · ${r.topic}` : 'Added knowledge', 'run-eyebrow'), count);
+  if (r.summary) body.append(el('p', r.summary, 'run-summary'));
+  const facts = el('ul', null, 'run-facts');
+  const fact = (t, cls) => facts.append(el('li', t, cls));
+  fact(!r.webSearch ? 'No web search: from the AI\'s own knowledge' : r.usage?.searches ? `${r.usage.searches} web search${r.usage.searches === 1 ? '' : 'es'}` : 'Web search on, none made: from memory');
+  if (n) fact('Each labelled AI-added, with its reason');
+  fact('AI-drafted, unverified · not medical advice', 'warn');
+  body.append(facts);
+  const sites = (list) => {
+    const box = el('span', null, 'run-sources');
+    if (!list?.length) { box.append(el('span', 'no web sources', 'none')); return box; }
+    for (const s of list) {
+      const safe = safeUrl(s.url);
+      if (!safe) continue;
+      const a = el('a', new URL(safe).hostname.replace(/^www\./, ''));
+      a.href = safe; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = s.title ? `${s.title}\n${safe}` : safe;
+      box.append(a);
+    }
+    return box;
   };
-  const link = (name, eid) => button(name, () => { d.close(); go(eid); }, 'link');
-  const src = (x) => { const e = el('div', 'Sources: ', 'how'); e.append(sourcesOf(x.sources)); return e; };
-  list('Nodes', r.nodes, (x) => [link(x.name, x.eid), ' ', el('span', x.label, 'muted'), ' ', badge(), el('div', x.reason, 'how'), src(x)]);
-  list('Links', r.links, (x) => {
-    const how = el('div', `${x.how ? x.how + ' ' : ''}${x.reason}`, 'how');
-    return [link(x.from.name, x.from.eid), ` ${x.type.toLowerCase().replace('_', ' ')} `, link(x.to.name, x.to.eid), ' ', badge(), how, src(x)];
+  const section = (title, items, line) => {
+    if (!items.length) return;
+    const h = el('h3');
+    h.append(title, el('span', String(items.length), 'n'));
+    const ul = el('ul', null, 'run-list');
+    for (const x of items) { const li = el('li'); li.append(...line(x)); ul.append(li); }
+    body.append(h, ul);
+  };
+  const link = (name, eid) => button(name, () => { d.close(); go(eid); }, 'link run-name');
+  const type = (t) => el('span', t, 'run-type');
+  section('Nodes', r.nodes, (x) => { const t = el('div', null, 'run-title'); t.append(link(x.name, x.eid), type(x.label)); return [t, el('p', x.reason, 'run-why'), sites(x.sources)]; });
+  section('Links', r.links, (x) => {
+    const t = el('div', null, 'run-title');
+    t.append(link(x.from.name, x.from.eid), type(x.type.toLowerCase().replace('_', ' ')), link(x.to.name, x.to.eid));
+    return [t, el('p', `${x.how ? x.how + ' ' : ''}${x.reason}`, 'run-why'), sites(x.sources)];
   });
-  list('Normal ranges', r.ranges, (x) => [link(x.marker.name, x.marker.eid), `: ${x.name} `, badge(), el('div', x.reason, 'how'), src(x)]);
-  list('Already in the graph (linked to, not added again)', r.existing ?? [], (x) => (x.as && x.as !== x.name ? [`"${x.as}" is already in the graph as `, link(x.name, x.eid)] : [link(x.name, x.eid), ' is already in the graph']));
-  list('Disagreements with the graph (not added)', r.disagreements ?? [], (x) => [el('span', `The AI proposed "${x.proposed}"; the graph (${x.graphSource === 'seed' ? 'AI-drafted seed' : 'AI-added'}) says "${x.graph}".`)]);
-  if (r.report?.length) { const det = el('details', null, 'small'); det.append(el('summary', `Notes (${r.report.length})`)); const ul = el('ul'); for (const t of r.report) ul.append(el('li', t)); det.append(ul); parts.push(det); }
-  if (r.usage) parts.push(el('p', `Model ${r.model}: ${r.usage.input_tokens + r.usage.cache_read_input_tokens + r.usage.cache_creation_input_tokens} tokens in (${r.usage.cache_read_input_tokens} from cache), ${r.usage.output_tokens} out, ${r.usage.searches} web search${r.usage.searches === 1 ? '' : 'es'}.`, 'muted small'));
+  section('Normal ranges', r.ranges, (x) => { const t = el('div', null, 'run-title'); t.append(link(x.marker.name, x.marker.eid), type(x.name)); return [t, el('p', x.reason, 'run-why'), sites(x.sources)]; });
+  section('Already in the graph', r.existing ?? [], (x) => [el('div', null, 'run-title')].map((t) => { t.append(...(x.as && x.as !== x.name ? [type(`"${x.as}" is`), link(x.name, x.eid)] : [link(x.name, x.eid)])); return t; }));
+  section('Disagreements (not added)', r.disagreements ?? [], (x) => [el('p', `The AI proposed "${x.proposed}"; the graph (${x.graphSource === 'seed' ? 'AI-drafted seed' : 'AI-added'}) says "${x.graph}".`, 'run-why')]);
+  if (r.report?.length) { const det = el('details', null, 'run-notes'); det.append(el('summary', `Notes (${r.report.length})`)); const ul = el('ul'); for (const t of r.report) ul.append(el('li', t)); det.append(ul); body.append(det); }
+  if (r.usage) foot.append(el('p', `${r.model} · ${r.usage.input_tokens + r.usage.cache_read_input_tokens + r.usage.cache_creation_input_tokens} tokens in, ${r.usage.output_tokens} out`, 'run-cost'));
   const buttons = el('div', null, 'dialog-buttons');
-  if (n) buttons.append(button('Undo all of this', async () => {
+  if (n) buttons.append(button('Undo all', async () => {
     if (!(await ask('Remove everything this run added?', [`${n} item${n === 1 ? '' : 's'} will be removed from the graph. Your records are not touched; if one of them uses an added item, nothing is removed.`], 'Remove'))) return;
     try { await postJson('/api/knowledge/remove', { kind: 'run', id: r.run }); knowledgeChanged(); recordsChanged(); flash(`Removed ${n} AI-added item${n === 1 ? '' : 's'}.`); d.close(); }
-    catch (err) { buttons.before(el('p', err.message, 'err')); }
+    catch (err) { foot.before(el('p', err.message, 'err')); }
   }, 'secondary'));
-  buttons.append(button('Close', () => d.close(), ''));
-  d.append(...parts, buttons);
+  buttons.append(button('Done', () => d.close(), ''));
+  foot.append(buttons);
+  d.append(head, body, foot);
   d.addEventListener('close', () => d.remove());
   document.body.append(d);
   d.showModal();
