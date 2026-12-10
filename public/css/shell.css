@@ -133,16 +133,17 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:
 /* a window onto the strip of stops, fading out at both ends */
 #asof-view { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; mask-image: linear-gradient(90deg, #0000, #000 14%, #000 86%, #0000); -webkit-mask-image: linear-gradient(90deg, #0000, #000 14%, #000 86%, #0000); }
 /* the strip: every stop is --stop wide, date above and dot on the line; it slides so stop --at is centred */
-#asof-stops { --stop: 132px; position: relative; display: flex; width: max-content; margin: 0; padding: 4px calc(50% - var(--stop) / 2) 0; list-style: none; }
+#asof-stops { --stop: 132px; position: relative; display: flex; width: max-content; margin: 0; padding: 4px calc(50% - var(--stop) / 2) 9px; list-style: none; } /* room below for the chosen dot's ring (the view clips) */
 #asof-stops li::before { content: ""; position: absolute; left: 0; right: 0; bottom: 8px; height: 1px; background: var(--muted); opacity: .6; }
 #asof-stops li { position: relative; width: var(--stop); display: flex; justify-content: center; }
 #asof-stops button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; background: none; box-shadow: none; border-radius: 10px; color: var(--muted); font-size: 11px; letter-spacing: var(--track-tight); white-space: nowrap; transform: none; transition: color var(--dur-fast) var(--ease); }
 #asof-stops button:hover, #asof-stops button[aria-current] { color: var(--text); }
 #asof-stops span { padding: 5px 12px; border-radius: 10px; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-#asof-stops button[aria-current] span { background: var(--accent-soft); box-shadow: var(--shadow-raised); font-weight: 600; }
+/* The date shown: its label dark and bold, no pill; its dot a glowing amber bead with a dark rim and a pale halo. */
+#asof-stops button[aria-current] span { color: var(--text); font-weight: 600; }
 #asof-stops button::after { content: ""; width: 9px; height: 9px; margin: 3px 0; border-radius: 50%; background: var(--raised); border: 1px solid var(--muted); transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 #asof-stops button:hover::after { transform: scale(1.25); }
-#asof-stops button[aria-current]::after { transform: scale(1.45); background: var(--accent); border-color: var(--text); }
+#asof-stops button[aria-current]::after { transform: scale(1.5); background: radial-gradient(circle at 50% 42%, #fffaf0 0 25%, var(--accent) 100%); border-color: var(--accent-ink); box-shadow: 0 0 0 2.5px var(--raised), 0 1px 4px 2px rgb(0 0 0 / .14); }
 #asof-view::-webkit-scrollbar { display: none; }
 .time .later { color: var(--accent-ink); font-size: 12px; }
 /* First run: three choices. Demo patients: a banner that always says the data is synthetic, and a floating intro. */
