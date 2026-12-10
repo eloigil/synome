@@ -195,7 +195,24 @@ function splitter(details) {
 export function showGraph(svgBox, legend, details) {
   let request = 0, current = null;
   const sub = el('p', null, 'muted'), head = el('header', null, 'pane-head');
-  head.append(el('h2', 'Connected biology'), sub);
+  // The legend opens from a "?" at the right of the title row, over the graph; open or closed is remembered.
+  const titles = el('div'), key = el('div', null, 'legend-key'), help = el('button', '?', 'legend-toggle');
+  titles.append(el('h2', 'Connected biology'), sub);
+  help.type = 'button';
+  help.title = 'Legend';
+  help.setAttribute('aria-label', 'Legend');
+  help.setAttribute('aria-controls', 'legend');
+  const showLegend = (open) => {
+    legend.hidden = !open;
+    help.setAttribute('aria-expanded', String(open));
+    try { localStorage.setItem('legend-open', open ? '1' : '0'); } catch {}
+  };
+  let legendOpen = false;
+  try { legendOpen = localStorage.getItem('legend-open') === '1'; } catch {}
+  showLegend(legendOpen);
+  help.addEventListener('click', () => showLegend(legend.hidden));
+  key.append(help, legend);
+  head.append(titles, key);
   svgBox.before(head);
   splitter(details);
   const schemaLabels = getJson('/api/schema').then((s) => { labelOrder = s.labels.map((l) => l.label).sort(); }, () => {});
