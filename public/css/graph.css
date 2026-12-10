@@ -188,11 +188,12 @@ ul.rows .row[aria-expanded=true] > .line { cursor: pointer; }
 .edge-tip[hidden] { display: none; }
 .edge-tip b { font-size: 12px; font-weight: 600; }
 #graph .edge-sign, #graph .edge-label { pointer-events: none; }
-/* the hop count beside the heading is a switch (1 hop / 2 hops); the second ring is drawn lighter */
+/* the hop count beside the heading is a switch (1 → 2 → 3 hops); each ring out is drawn lighter */
 .pane-head .hops { color: var(--accent-ink); text-decoration-style: dotted; text-underline-offset: 3px; }
 .pane-head .hops:hover { color: var(--text); }
 #graph .edge.second { stroke-opacity: .32; }
 #graph .nb.second .pt { fill: var(--muted); }
+#graph .edge.third { stroke-opacity: .2; } #graph .nb.third { opacity: .8; }
 /* the web zooms and pans: drag the background, wheel or pinch to zoom, double click to fit */
 #graph { overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 #graph.panning { cursor: grabbing; }

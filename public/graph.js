@@ -280,10 +280,21 @@ export function showGraph(svgBox, legend, details) {
   svgBox.addEventListener('pointermove', (e) => { if (drag) { zoom.x = e.clientX - drag.x; zoom.y = e.clientY - drag.y; userZoom = true; applyZoom(); } });
   for (const t of ['pointerup', 'pointercancel']) svgBox.addEventListener(t, () => { drag = null; svgBox.classList.remove('panning'); });
   svgBox.addEventListener('dblclick', (e) => { if (last && !onNode(e)) { userZoom = false; draw(last); } });
-  const HOP2 = 8; // first-ring slots drawn at 2 hops
+  const RING1 = 16; // first-ring slots, the same at 1, 2 and 3 hops: more hops only add rings outside it
   const hopBtn = el('button', '', 'link hops');
   hopBtn.type = 'button';
-  hopBtn.addEventListener('click', () => { hops = 3 - hops; drawnId = null; load(current); }); // drawnId: the new drawing fades in
+  hopBtn.addEventListener('click', () => { hops = hops % 3 + 1; drawnId = null; load(current); }); // 1 → 2 → 3 → 1; drawnId: the new drawing fades in
+  // The next ring out: for each parent, up to `each` of its own neighbours not drawn yet (used), grouped by parent.
+  const ringOf = (parents, around, used, each) => parents.map((p) => {
+    const mine = [];
+    for (const g of around.get(p.n.id)?.groups ?? []) for (const n of g.nodes) {
+      if (mine.length >= each || used.has(n.id)) continue;
+      used.add(n.id); mine.push({ p, g, n });
+    }
+    return mine;
+  });
+  const each2 = (parents) => Math.max(2, Math.min(6, Math.floor(40 / Math.max(parents, 1))));
+  const each3 = (parents) => Math.max(1, Math.min(3, Math.floor(32 / Math.max(parents, 1))));
   // One slot per drawn neighbour and per "+k more"; groups take neighbouring slots.
   const slotsOf = (groups, budget) => {
     const per = Math.max(1, Math.min(PER_GROUP, Math.floor(budget / Math.max(groups.length, 1))));
@@ -302,13 +313,13 @@ export function showGraph(svgBox, legend, details) {
     last = data;
     const { node, groups } = data;
     const W = Math.max(svgBox.clientWidth, 320), H = Math.max(svgBox.clientHeight, 240);
-    const two = hops === 2 && data.second;
-    hopBtn.textContent = two ? '2 hops' : '1 hop';
-    hopBtn.title = two ? 'Back to 1 hop' : 'Show 2 hops: the neighbours of these neighbours';
+    const two = hops >= 2 && data.second, three = two && hops === 3 && data.third;
+    hopBtn.textContent = three ? '3 hops' : two ? '2 hops' : '1 hop';
+    hopBtn.title = three ? 'Back to 1 hop' : two ? 'Show 3 hops: one ring further out' : 'Show 2 hops: the neighbours of these neighbours';
     sub.replaceChildren(`${nameOf(node)} · `, hopBtn);
     // The graph is a web round the centre, laid out in its own coordinates (the centre at 0,0) at a readable size, not
     // squeezed into the pane: the view zooms and pans over it (zoom, below).
-    const maxPill = two ? 150 : 176, chars = Math.floor((maxPill - 40) / CW);
+    const maxPill = three ? 136 : two ? 150 : 176, chars = Math.floor((maxPill - 40) / CW);
     const CX = 0, CY = 0;
     const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Neighbourhood of ${nameOf(node)}` });
     const defs = svg('defs', {}, root);
@@ -336,7 +347,7 @@ export function showGraph(svgBox, legend, details) {
     // A neighbour linked in more than one way (say "Raised by" and "Targeted by") is one node with one link per
     // relationship: its later slots fold into the first (also).
     const firstOf = new Map();
-    const slots = slotsOf(groups, two ? HOP2 : 16).filter((s) => {
+    const slots = slotsOf(groups, RING1).filter((s) => {
       if (!s.n) return true;
       const first = firstOf.get(s.n.id);
       if (first) { first.also.push(s); return false; }
@@ -360,21 +371,30 @@ export function showGraph(svgBox, legend, details) {
     const kids = [];
     if (two) {
       const used = new Set([node.id, ...slots.filter((s) => s.n).map((s) => s.n.id)]);
-      const parents = slots.filter((s) => s.n), each = Math.max(2, Math.min(4, Math.floor(24 / Math.max(parents.length, 1))));
-      const span = Math.min(((2 * Math.PI) / N) * 0.9, 1);
-      for (const p of parents) {
-        const mine = [];
-        for (const g of data.second.get(p.n.id)?.groups ?? []) for (const n of g.nodes) {
-          if (mine.length >= each || used.has(n.id)) continue;
-          used.add(n.id); mine.push({ p, g, n });
-        }
+      const parents = slots.filter((s) => s.n);
+      // Each node's own neighbours fan out in a narrow wedge beyond it, so every branch reads as one cluster.
+      const span = Math.min(((2 * Math.PI) / N) * 0.6, 0.7);
+      for (const mine of ringOf(parents, data.second, used, each2(parents.length))) {
         mine.forEach((k, j) => {
-          k.a = p.a + (mine.length > 1 ? (j / (mine.length - 1) - 0.5) * span : 0);
-          k.r = p.r + 120 + (j % 2) * 36;
+          k.a = k.p.a + (mine.length > 1 ? (j / (mine.length - 1) - 0.5) * span : 0);
+          k.r = k.p.r + 120 + (j % 2) * 36;
           k.label = short(nameOf(k.n), chars);
           k.w = Math.min(maxPill, pw(k.label)); k.h = 22;
         });
         kids.push(...mine);
+      }
+      // Third ring (3 hops): one or two of each second-ring node's own neighbours, just beyond it, smaller again.
+      if (three) {
+        const span3 = Math.min(span / 3, 0.2);
+        for (const mine of ringOf(kids.slice(), data.third, used, each3(kids.length))) {
+          mine.forEach((k, j) => {
+            k.a = k.p.a + (mine.length > 1 ? (j / (mine.length - 1) - 0.5) * span3 : 0);
+            k.r = k.p.r + 110;
+            k.label = short(nameOf(k.n), chars);
+            k.w = Math.min(maxPill, pw(k.label)); k.h = 20; k.third = true;
+          });
+          kids.push(...mine);
+        }
       }
     }
     const all = [...slots, ...kids];
@@ -441,18 +461,18 @@ export function showGraph(svgBox, legend, details) {
     });
 
     // The second ring, drawn lighter: a straight link from each first-ring node to each of its own neighbours.
-    kids.forEach(({ p, g, n, x, y, w, label }, j) => {
+    kids.forEach(({ p, g, n, x, y, w, h, label, third }, j) => {
       const [x0, y0] = edgePt(p.x, p.y, p.w / 2 + 3, 16, x, y), [x1, y1] = edgePt(x, y, w / 2 + 4, 14, p.x, p.y);
       const sign = SIGN[g.type];
-      const line = svg('path', { d: `M${x0},${y0} L${x1},${y1}`, fill: 'none', class: `edge second${sign ? ' ' + sign : ''}` }, edges);
+      const line = svg('path', { d: `M${x0},${y0} L${x1},${y1}`, fill: 'none', class: `edge second${third ? ' third' : ''}${sign ? ' ' + sign : ''}` }, edges);
       line.style.setProperty('--i', slots.length + j);
       line.setAttribute(sign && !g.out ? 'marker-start' : 'marker-end', `url(#arrow${sign ? '-' + sign : ''})`);
       const relation = () => { const rel = el('div'); rel.append(el('b', nameOf(p.n)), ` · ${groupName(g)} · `, el('b', nameOf(n))); return rel; };
       tips(svg('path', { d: line.getAttribute('d'), class: 'edge-hit' }, edges), () => [relation(), n.how, n.aiLink && 'AI-added link'], line);
-      const kg = svg('g', { class: 'nb second', transform: `translate(${x},${y})`, style: `--i:${slots.length + j}` }, nodes);
+      const kg = svg('g', { class: `nb second${third ? ' third' : ''}`, transform: `translate(${x},${y})`, style: `--i:${slots.length + j}` }, nodes);
       const lab = n.labels[0] ?? 'Node';
       seen.add(lab);
-      pill(kg, label, w, { type: lab, h: 22, cls: n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
+      pill(kg, label, w, { type: lab, h, cls: n.ai ? 'ai-node' : '', shadow: 'pill-shadow' });
       if (n.aiLink) line.classList.add('ai-link');
       tips(kg, () => [el('b', nameOf(n)), `${n.labels.join(', ')}${n.ai ? ' · AI-added' : ''}`, relation(), n.how, n.aiLink && 'AI-added link']);
       clickable(kg, () => select(n.id, 'graph'), `${nameOf(p.n)}, ${groupName(g)}: ${nameOf(n)}`);
@@ -784,12 +804,20 @@ export function showGraph(svgBox, legend, details) {
       const node1 = (nid) => getJson(`/api/node?id=${encodeURIComponent(nid)}&asOf=${asOf.date}`);
       const [data] = await Promise.all([node1(id), schemaLabels]);
       if (mine !== request) return;
-      if (hops === 2) {
-        // The neighbourhoods of the first-ring nodes that will be drawn; one that fails just has no second ring.
-        const ids = slotsOf(data.groups, HOP2).filter((s) => s.n).map((s) => s.n.id);
-        const around = await Promise.all(ids.map((nid) => node1(nid).catch(() => null)));
+      // The neighbourhoods of the ring that will be drawn, one ring at a time; one that fails just has no ring beyond it.
+      const fetchRing = async (ids) => { const got = await Promise.all(ids.map((nid) => node1(nid).catch(() => null))); return new Map(ids.map((nid, i) => [nid, got[i]])); };
+      if (hops >= 2) {
+        // One per node, as draw() does (a neighbour linked in several ways is one node).
+        const parents = [...new Map(slotsOf(data.groups, RING1).filter((s) => s.n).map((s) => [s.n.id, s])).values()];
+        data.second = await fetchRing(parents.map((s) => s.n.id));
         if (mine !== request) return;
-        data.second = new Map(ids.map((nid, i) => [nid, around[i]]));
+        if (hops === 3) {
+          // The same second ring draw() picks (ringOf, in the same order), then its nodes' neighbourhoods.
+          const used = new Set([data.node.id, ...parents.map((s) => s.n.id)]);
+          const kids = ringOf(parents, data.second, used, each2(parents.length)).flat();
+          data.third = await fetchRing(kids.map((k) => k.n.id));
+          if (mine !== request) return;
+        }
       }
       draw(data);
       showDetails(data);
