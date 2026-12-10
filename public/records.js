@@ -220,7 +220,7 @@ export function setupRecords(pane, { showTab, docDialog }) {
     }
     const s = el('section');
     s.append(el('h3', `Documents (${data.documents.length})`));
-    if (data.documents.length && aiOn === false) s.append(el('p', 'Reading documents with AI is off: it needs an Anthropic API key (ANTHROPIC_API_KEY in a .env file in the project folder, then restart Synome). Typing rows by hand works as before.', 'muted small'));
+    if (data.documents.length && aiOn === false) s.append(el('p', 'Reading documents with AI is off: it needs an Anthropic API key: add one in Settings (the gear at the top right). Typing rows by hand works as before.', 'muted small'));
     if (!data.documents.length) s.append(el('p', 'None yet. Add a lab report, a medication list, a note or an X-ray with its report.', 'muted'));
     else {
       const table = el('table', null, 'list');

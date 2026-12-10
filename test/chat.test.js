@@ -13,7 +13,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { openStore, buildStore, consoleQuery, resolveId } from '../store.js';
 import { saveRecords, changeProfile } from '../records.js';
 import { ensureKnowledge } from '../knowledge.js';
-import { createServer } from '../server.js';
+import { createServer, readEnvKey, writeEnvKey } from '../server.js';
 import { createChat, runTool, trimHistory, errorWords, saveHypothesis, listHypotheses, dataBlock, TOOL_NAMES, WRITE_TOOLS, EXAMPLE_QUERIES, SYSTEM, MAX_ITERATIONS, MODEL } from '../chat.js';
 import { lineReader, formatText, inline, refIds } from '../public/chatformat.js';
 // No key and no network in tests, whatever the environment holds (the chat is tested with a fake client).
@@ -185,7 +185,7 @@ test('stop: the upstream request is aborted and the conversation goes back to be
 
 test('API errors become plain words, roll the turn back, and never carry a stack', async () => {
   const mk = (C, status) => Object.assign(Object.create(C.prototype), { status, error: { error: { message: 'bad thing sk-ant-api03-SECRET' } } });
-  const cases = [[Anthropic.AuthenticationError, 401, /refused the API key.*\.env/], [Anthropic.RateLimitError, 429, /Rate limit/], [Anthropic.OverloadedError, 529, /overloaded/],
+  const cases = [[Anthropic.AuthenticationError, 401, /refused the API key.*Settings/], [Anthropic.RateLimitError, 429, /Rate limit/], [Anthropic.OverloadedError, 529, /overloaded/],
     [Anthropic.InternalServerError, 500, /had a problem/], [Anthropic.APIConnectionError, undefined, /Cannot reach/], [Anthropic.PermissionDeniedError, 403, /not allowed/],
     [Anthropic.NotFoundError, 404, /not available/], [Anthropic.BadRequestError, 400, /refused the request: bad thing \[key\]/]];
   for (const [C, status, re] of cases) {
@@ -435,6 +435,41 @@ test('HTTP without a key: /api/ai says so (no key material), every chat route is
   assert.equal((await request(port, 'GET', '/api/chat')).status, 405);
   assert.equal((await request(port, 'GET', '/api/hypotheses')).status, 200);
   assert.equal((await request(port, 'GET', '/api/dashboard')).status, 200);
+});
+
+test('.env key line: replaced or removed, every other line kept, owner-only file', () => {
+  const file = path.join(tmp, 'key.env');
+  assert.equal(readEnvKey(file), null);
+  fs.writeFileSync(file, '# note\nPORT=4800\nexport ANTHROPIC_API_KEY=old\nOTHER=1\n');
+  writeEnvKey(file, 'sk-ant-new-0123456789abcd');
+  assert.equal(fs.readFileSync(file, 'utf8'), '# note\nPORT=4800\nOTHER=1\nANTHROPIC_API_KEY=sk-ant-new-0123456789abcd\n');
+  assert.equal(readEnvKey(file), 'sk-ant-new-0123456789abcd');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  writeEnvKey(file, null);
+  assert.equal(fs.readFileSync(file, 'utf8'), '# note\nPORT=4800\nOTHER=1\n');
+});
+
+test('HTTP key from Settings: saved to .env and used at once, never sent back; removing it falls back to the environment', async (t) => {
+  const envFile = path.join(tmp, `settings-${++n}.env`), made = [];
+  const makeClient = (key) => { made.push(key); return fakeClient([reply([text('ok')])]); };
+  const port = await serve(t, { chatClient: null, envFile, shellKey: 'sk-ant-shell-0000000000wxyz', makeClient });
+  assert.deepEqual((await request(port, 'GET', '/api/settings/key')).json, { set: false, source: null, hint: null, editable: true, fromEnvironment: true });
+  assert.equal((await send(port, 'POST', '/api/settings/key', { key: 'too short' })).status, 400);
+  assert.equal((await send(port, 'POST', '/api/settings/key', { key: 'sk-ant-has a space-0123456789' })).status, 400);
+  const saved = await send(port, 'POST', '/api/settings/key', { key: '  sk-ant-test-0123456789abcd\n' });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json, { set: true, source: 'file', hint: 'abcd', editable: true, fromEnvironment: true });
+  assert.ok(!saved.text.includes('0123456789'), 'the key is never sent back');
+  assert.equal(readEnvKey(envFile), 'sk-ant-test-0123456789abcd');
+  assert.equal((await request(port, 'GET', '/api/ai')).json.available, true);
+  const removed = await request(port, 'DELETE', '/api/settings/key');
+  assert.deepEqual(removed.json, { set: true, source: 'environment', hint: 'wxyz', editable: true, fromEnvironment: true });
+  assert.equal(readEnvKey(envFile), null);
+  assert.deepEqual(made, ['sk-ant-test-0123456789abcd', 'sk-ant-shell-0000000000wxyz']);
+  // A server with no .env to write to (tests, embedding) says so and changes nothing.
+  const fixed = await serve(t, { chatClient: null });
+  assert.equal((await request(fixed, 'GET', '/api/settings/key')).json.editable, false);
+  assert.equal((await send(fixed, 'POST', '/api/settings/key', { key: 'sk-ant-test-0123456789abcd' })).status, 409);
 });
 
 test('HTTP chat: acknowledgement first, NDJSON stream, input checks, hypotheses list/delete, new chat, disconnect aborts', async (t) => {

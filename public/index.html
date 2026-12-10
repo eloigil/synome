@@ -30,9 +30,7 @@
     <button type="button" role="tab" id="view-body" aria-controls="body-view" aria-selected="true">Body</button>
     <button type="button" role="tab" id="view-dash" aria-controls="dashboards" aria-selected="false">Dashboards</button>
   </div>
-  <span id="who"></span>
-  <button id="theme-toggle" class="icon" type="button" aria-label="Switch between light and dark" title="Light or dark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor"/></svg></button>
-  <button id="edit-profile" class="icon" type="button" hidden aria-label="Change profile" title="Change profile"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg></button>
+  <button id="settings-open" class="icon" type="button" hidden aria-label="Settings" title="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2.5h-.4a1.8 1.8 0 0 0-1.8 1.8v.2a1.8 1.8 0 0 1-.9 1.5l-.4.2a1.8 1.8 0 0 1-1.8 0l-.1-.1a1.8 1.8 0 0 0-2.4.7l-.2.3a1.8 1.8 0 0 0 .6 2.4l.2.1a1.8 1.8 0 0 1 .9 1.6v.5a1.8 1.8 0 0 1-.9 1.5l-.2.1a1.8 1.8 0 0 0-.6 2.4l.2.4a1.8 1.8 0 0 0 2.4.6l.1-.1a1.8 1.8 0 0 1 1.8 0l.4.3a1.8 1.8 0 0 1 .9 1.5v.2a1.8 1.8 0 0 0 1.8 1.8h.4a1.8 1.8 0 0 0 1.8-1.8v-.2a1.8 1.8 0 0 1 .9-1.5l.4-.3a1.8 1.8 0 0 1 1.8 0l.1.1a1.8 1.8 0 0 0 2.4-.6l.2-.4a1.8 1.8 0 0 0-.6-2.4l-.2-.1a1.8 1.8 0 0 1-.9-1.5v-.5a1.8 1.8 0 0 1 .9-1.6l.2-.1a1.8 1.8 0 0 0 .6-2.4l-.2-.3a1.8 1.8 0 0 0-2.4-.7l-.1.1a1.8 1.8 0 0 1-1.8 0l-.4-.2a1.8 1.8 0 0 1-.9-1.5v-.2a1.8 1.8 0 0 0-1.8-1.8z"/><circle cx="12" cy="12" r="2.8"/></svg></button>
   <div class="search">
     <input id="search" type="search" placeholder="Search, e.g. stomach, ALT, omeprazole" aria-keyshortcuts="/" title="Press / to search" aria-label="Search the graph by name" autocomplete="off"
       role="combobox" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list" maxlength="200" disabled>
@@ -118,25 +116,64 @@
   </form>
 </dialog>
 
-<dialog id="profile-dialog" aria-label="Change profile">
-  <form>
-    <h2 style="margin:0">Change profile</h2>
-    <p class="muted" style="margin:0">Changing sex or birth date rebuilds the body knowledge and normal ranges (and the 3D body when sex changes). A backup copy of the store is made first.</p>
-    <fieldset><legend>Sex</legend>
-      <label><input type="radio" name="sex" value="male" required> Male</label>
-      <label><input type="radio" name="sex" value="female"> Female</label>
-    </fieldset>
-    <label>Birth date<br><input type="date" name="birthDate" required min="1900-01-01"></label>
-    <fieldset><legend>Your records</legend>
-      <label><input type="radio" name="mode" value="keep" checked> Keep them</label>
-      <label><input type="radio" name="mode" value="reset"> Reset (delete them, your pinned charts, saved hypotheses and AI observations)</label>
-    </fieldset>
-    <label class="reset-confirm" hidden><input type="checkbox" name="dropAdded"> Also delete the knowledge added by AI (nodes, links and ranges labelled AI-added). Unticked, it is kept.</label>
-    <label class="reset-confirm" hidden>To delete all your records, documents, pinned charts, saved hypotheses and AI observations, type <b>delete my records</b>. Their files are deleted from disk too, except those a kept store backup still uses<br><input type="text" name="confirm" autocomplete="off"></label>
-    <div id="plan" aria-live="polite"></div>
-    <p class="err" role="alert"></p>
-    <div class="dialog-buttons"><button type="button" class="cancel secondary">Cancel</button><button type="button" class="check secondary">Check</button><button type="submit" disabled>Apply</button></div>
-  </form>
+<dialog id="settings" aria-labelledby="settings-title">
+  <nav class="settings-nav">
+    <h2 id="settings-title">Settings</h2>
+    <div role="tablist" aria-label="Settings" aria-orientation="vertical">
+      <button type="button" role="tab" id="set-tab-profile" aria-controls="set-profile" aria-selected="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span>Profile</span></button>
+      <button type="button" role="tab" id="set-tab-look" aria-controls="set-look" aria-selected="false"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><span>Appearance</span></button>
+      <button type="button" role="tab" id="set-tab-ai" aria-controls="set-ai" aria-selected="false"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2.5 2.5M14 9l2 2"/></svg><span>Claude API key</span></button>
+    </div>
+  </nav>
+  <button type="button" class="close" aria-label="Close settings" title="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+
+  <section id="set-profile" role="tabpanel" aria-labelledby="set-tab-profile">
+    <div class="panel-head"><h3>Profile</h3><p>The body and the normal ranges follow your sex and age.</p></div>
+    <div class="current"><span class="label">Now</span><b id="who"></b></div>
+    <form id="profile-change">
+      <div class="field"><span class="label">Sex</span>
+        <div class="choice" role="radiogroup" aria-label="Sex">
+          <label><input type="radio" name="sex" value="male" required><span>Male</span></label>
+          <label><input type="radio" name="sex" value="female"><span>Female</span></label>
+        </div>
+      </div>
+      <label class="field"><span class="label">Birth date</span><input type="date" name="birthDate" required min="1900-01-01"></label>
+      <div class="field"><span class="label">Your records</span>
+        <div class="options" role="radiogroup" aria-label="Your records">
+          <label><input type="radio" name="mode" value="keep" checked><span><b>Keep them</b><small>Results are re-checked against the new ranges.</small></span></label>
+          <label class="danger"><input type="radio" name="mode" value="reset"><span><b>Reset</b><small>Deletes your records, pinned charts, saved hypotheses and AI observations.</small></span></label>
+        </div>
+      </div>
+      <label class="reset-confirm check-row" hidden><input type="checkbox" name="dropAdded"><span>Also delete the knowledge added by AI (nodes, links and ranges labelled AI-added).</span></label>
+      <label class="reset-confirm field" hidden><span class="label">Type <b>delete my records</b> to confirm</span><input type="text" name="confirm" autocomplete="off"></label>
+      <div id="plan" aria-live="polite"></div>
+      <p class="err" role="alert"></p>
+      <p class="settings-note">Changing either rebuilds the body knowledge and ranges (and the 3D body when sex changes). A backup of the store is made first.</p>
+      <div class="actions"><button type="button" class="check secondary">Check</button><button type="submit" disabled>Apply</button></div>
+    </form>
+  </section>
+
+  <section id="set-look" role="tabpanel" aria-labelledby="set-tab-look" hidden>
+    <div class="panel-head"><h3>Appearance</h3><p>Remembered in this browser.</p></div>
+    <div class="themes" role="radiogroup" aria-label="Theme">
+      <label><input type="radio" name="theme" value="light"><span class="theme-pic light"><i></i><i></i><i></i></span><span>Light</span></label>
+      <label><input type="radio" name="theme" value="dark"><span class="theme-pic dark"><i></i><i></i><i></i></span><span>Dark</span></label>
+      <label><input type="radio" name="theme" value="system"><span class="theme-pic system"><i></i><i></i><i></i></span><span>Match this computer</span></label>
+    </div>
+  </section>
+
+  <section id="set-ai" role="tabpanel" aria-labelledby="set-tab-ai" hidden>
+    <div class="panel-head"><h3>Claude API key</h3><p>Used by the chat, Read with AI, Expand and range lookups. Everything else works without it.</p></div>
+    <p id="key-status" class="key-status" aria-live="polite"></p>
+    <form id="key-form">
+      <label class="field"><span class="label">New key</span>
+        <span class="key-row"><input type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" maxlength="300"><button type="submit">Save</button></span>
+      </label>
+      <p class="err" role="alert"></p>
+      <p class="settings-note">Saved in .env in the project folder (never committed) and used instead of ANTHROPIC_API_KEY from the environment. It is only ever sent to Anthropic. Keys come from console.anthropic.com.</p>
+      <button type="button" class="remove-key link" hidden>Remove saved key</button>
+    </form>
+  </section>
 </dialog>
 
 <dialog id="console" aria-label="Query console">

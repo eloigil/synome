@@ -512,7 +512,7 @@ export function trimHistory(messages, { maxTurns = MAX_TURNS, maxChars = MAX_HIS
 const scrub = (s) => String(s ?? '').replace(/sk-ant-[\w-]+/g, '[key]').slice(0, 300);
 export function errorWords(err) {
   if (err instanceof Anthropic.APIUserAbortError) return { stopped: true, message: 'Stopped.' };
-  if (err instanceof Anthropic.AuthenticationError) return { message: 'Anthropic refused the API key (wrong, revoked or expired). Check ANTHROPIC_API_KEY in the .env file in the project folder, then restart Synome.' };
+  if (err instanceof Anthropic.AuthenticationError) return { message: 'Anthropic refused the API key (wrong, revoked or expired). Replace it in Settings (the gear at the top right).' };
   if (err instanceof Anthropic.PermissionDeniedError) return { message: `This API key is not allowed to use ${MODEL}. Check the key's workspace and permissions in the Claude Console.` };
   if (err instanceof Anthropic.PaymentRequiredError) return { message: 'The Anthropic account has no credit left. Add credit in the Claude Console, then retry.' };
   if (err instanceof Anthropic.NotFoundError) return { message: `The model ${MODEL} is not available to this API key.` };

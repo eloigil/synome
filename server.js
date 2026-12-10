@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { parseEnv } from 'node:util';
 import { spawn } from 'node:child_process';
 import { openStore, validateProfile, getProfile, buildStore, getPart, ensureIndexes, getNode, coveredMeshes, search, schema, consoleQuery, resolveId, NODE_ID, REL_TYPE } from './store.js';
 import { dashboard, createChart, updateChart, deleteChart } from './dashboard.js';
@@ -149,14 +150,35 @@ export const API_ROUTES = [
     '/api/documents/:x/extract', '/api/documents/:x/consent', '/api/demo', '/api/demo/restore',
     '/api/query', '/api/records/preview', '/api/documents', '/api/profile/change', '/api/charts'].map((r) => [r, ['POST']]),
   ...['/api/hypotheses/:x', '/api/observations/:x', '/api/records/:x', '/api/documents/:x'].map((r) => [r, ['DELETE']]),
-  ['/api/charts/:x', ['PATCH', 'DELETE']],
+  ['/api/charts/:x', ['PATCH', 'DELETE']], ['/api/settings/key', ['GET', 'POST', 'DELETE']],
   ...['/api/ai', '/api/hypotheses', '/api/observations', '/api/knowledge/added', '/api/node', '/api/meshes', '/api/search', '/api/schema', '/api/state',
     '/api/whatif', '/api/traceback', '/api/dashboard', '/api/part/:x', '/api/documents/:x/file'].map((r) => [r, ['GET']]),
 ];
 const ROUTE_RE = API_ROUTES.map(([r, m]) => [new RegExp(`^${r.replace(/:x/g, '[^/]+')}$`), m]);
 export const apiMethods = (p) => ROUTE_RE.find(([re]) => re.test(p))?.[1] ?? null;
 
+// The Anthropic key's line in a .env file: read, replaced or removed here, every other line kept as it was. The file is
+// written readable by its owner only.
+const KEY_LINE = /^\s*(export\s+)?ANTHROPIC_API_KEY\s*=/;
+export function readEnvKey(file) {
+  try { return parseEnv(fs.readFileSync(file, 'utf8')).ANTHROPIC_API_KEY || null; }
+  catch (err) { if (err.code === 'ENOENT') return null; throw err; }
+}
+export function writeEnvKey(file, key) {
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  const lines = text.split(/\r?\n/).filter((l) => !KEY_LINE.test(l));
+  while (lines.length && lines.at(-1) === '') lines.pop();
+  if (key) lines.push(`ANTHROPIC_API_KEY=${key}`);
+  fs.writeFileSync(file, lines.length ? `${lines.join('\n')}\n` : '', { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
+}
+
 // options.chatClient: the Anthropic client for the chat (tests pass a fake; null = no key). Default: from ANTHROPIC_API_KEY.
+// options.keyInfo: where that key came from ({ source: 'file' | 'environment', hint: its last 4 characters }).
+// options.envFile: the .env where a key set in Settings is saved (none: the key cannot be changed here);
+// options.shellKey: the key from the environment, used again when the saved one is removed;
+// options.makeClient(key): a client for a key set in Settings (tests pass a fake). Default: the real one.
 // options.demo: start on a copy of that demo patient's store ('male' | 'female') instead of the store at storePath, which
 // stays the person's own store (never touched by a demo). options.demoSource: where the committed demo stores are.
 export function createServer(ownStore, options = {}) {
@@ -202,10 +224,19 @@ export function createServer(ownStore, options = {}) {
       consoleBusy = false;
     }
   }
-  const client = Object.hasOwn(options, 'chatClient') ? options.chatClient : anthropicClient();
-  const grower = client ? createGrower({ client, deps: { conn: () => conn } }) : null;
-  const chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse, get storePath() { return storePath; }, grow: (body, opts) => grower.grow(body, opts) } }) : null;
-  const extractor = client ? createExtractor({ client, deps: { conn: () => conn, get storePath() { return storePath; } } }) : null;
+  // The AI features share one client; a key set in Settings replaces it (and them) while the server runs.
+  let grower = null, chat = null, extractor = null;
+  const useClient = (client) => {
+    grower = client ? createGrower({ client, deps: { conn: () => conn } }) : null;
+    chat = client ? createChat({ client, deps: { conn: () => conn, runCypher: runConsole, analyse, get storePath() { return storePath; }, grow: (body, opts) => grower.grow(body, opts) } }) : null;
+    extractor = client ? createExtractor({ client, deps: { conn: () => conn, get storePath() { return storePath; } } }) : null;
+  };
+  const initial = Object.hasOwn(options, 'chatClient') ? options.chatClient : anthropicClient();
+  useClient(initial);
+  let keyInfo = initial ? options.keyInfo ?? { source: 'environment', hint: null } : null;
+  const makeClient = options.makeClient ?? anthropicClient;
+  // Never the key itself: whether there is one, where it came from, its last 4 characters, and whether it can be changed.
+  const keyStatus = () => ({ set: !!keyInfo, source: keyInfo?.source ?? null, hint: keyInfo?.hint ?? null, editable: !!options.envFile, fromEnvironment: !!options.shellKey });
   const busy = () => consoleBusy || analyses || chat?.info().busy || extractor?.busy() || grower?.busy();
 
   // Switch this process to a demo patient's copy, a fresh copy (restore), or back to the person's own store.
@@ -285,12 +316,30 @@ export function createServer(ownStore, options = {}) {
       const counts = buildStore(conn, profile);
       return send(res, 201, { profile: getProfile(conn), counts });
     }
+    // The Anthropic key from Settings: saved to .env (it then wins over the environment's), or removed from it.
+    if (pathname === '/api/settings/key') {
+      if (req.method === 'GET') return send(res, 200, keyStatus());
+      if (!options.envFile) return send(res, 409, { error: 'The key cannot be changed here.' });
+      if (busy() || inflight > 1) return send(res, 503, { error: 'Something is still running; try again in a moment.' });
+      let key = null;
+      if (req.method === 'POST') {
+        key = (await json(req, 4096))?.key;
+        key = typeof key === 'string' ? key.trim() : '';
+        if (!/^[\x21-\x7e]{20,300}$/.test(key)) return send(res, 400, { error: 'Paste the whole key on one line, with no spaces (Anthropic keys start with sk-ant-).' });
+      }
+      writeEnvKey(options.envFile, key);
+      await chat?.reset();
+      key ??= options.shellKey ?? null;
+      useClient(key ? makeClient(key) : null);
+      keyInfo = key ? { source: req.method === 'POST' ? 'file' : 'environment', hint: key.slice(-4) } : null;
+      return send(res, 200, keyStatus());
+    }
     // Whether the chat can be used: never the key itself.
     if (pathname === '/api/ai') return send(res, 200, { available: !!chat, model: MODEL, ...(chat ? chat.info() : {}) });
     const reading = pathname === '/api/extract/stop' || /^\/api\/documents\/[^/]+\/(extract|consent)$/.test(pathname);
     if ((pathname.startsWith('/api/chat') || pathname.startsWith('/api/grow') || reading) && !chat) {
       const what = reading ? 'Reading documents with AI' : pathname.startsWith('/api/grow') ? 'Adding knowledge with AI' : 'The chat';
-      return send(res, 503, { error: `${what} needs an Anthropic API key. Put ANTHROPIC_API_KEY=… in a file named .env in the project folder, then restart Synome.`, code: 'no-key' });
+      return send(res, 503, { error: `${what} needs an Anthropic API key: add one in Settings (the gear at the top right), or put ANTHROPIC_API_KEY=… in a file named .env in the project folder and restart Synome.`, code: 'no-key' });
     }
     if (!conn || !getProfile(conn)) return send(res, 409, { error: 'No profile yet.' });
     const part = pathname.match(/^\/api\/part\/([^/]+)$/);
@@ -511,12 +560,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (demo !== null && !Object.hasOwn(PATIENTS, demo)) quit(`--demo needs a demo patient: ${Object.keys(PATIENTS).join(' or ')} (npm run demo:male, npm run demo:female).`);
   // A path as the person knows it: relative to the project when inside it, else absolute.
   const shown = (p) => { const r = path.relative(here, path.resolve(p)); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : path.resolve(p); };
-  // The API key for the chat: ANTHROPIC_API_KEY from the environment, or from .env in the project folder (Node's own
-  // loader; a variable already set in the environment wins). Only whether a key exists is ever printed.
-  try { process.loadEnvFile(path.join(here, '.env')); } catch (err) { if (err.code !== 'ENOENT') console.error(`Could not read .env (${err.code ?? err.name}); the chat stays off.`); }
+  // The API key for the AI features: ANTHROPIC_API_KEY from .env in the project folder (set there by hand or from
+  // Settings), else from the environment. Only whether a key exists is ever printed.
+  const envFile = path.join(here, '.env'), shellKey = process.env.ANTHROPIC_API_KEY || null;
+  let fileKey = null;
+  try { process.loadEnvFile(envFile); fileKey = readEnvKey(envFile); } catch (err) { if (err.code !== 'ENOENT') console.error(`Could not read .env (${err.code ?? err.name}); the chat stays off.`); }
+  if (fileKey) process.env.ANTHROPIC_API_KEY = fileKey;
+  const key = fileKey ?? shellKey;
   let server;
   try {
-    server = createServer(storePath, { demo });
+    server = createServer(storePath, { demo, envFile, shellKey, keyInfo: key ? { source: fileKey ? 'file' : 'environment', hint: key.slice(-4) } : null });
   } catch (err) {
     if (/^Unknown demo patient/.test(err.message)) quit(err.message);
     // The store opened, but its body knowledge could not be brought up to date (the transaction rolled back).

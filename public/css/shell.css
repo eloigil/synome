@@ -4,8 +4,85 @@ header h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: .5em; 
 .views { display: flex; gap: 6px; }
 .views button { background: none; color: var(--muted); box-shadow: none; padding: 7px 16px; }
 .views button[aria-selected=true] { background: var(--raised); color: var(--text); box-shadow: var(--shadow-raised); }
-#who { color: var(--muted); font-size: 12px; letter-spacing: .02em; margin-left: auto; }
-#edit-profile, #theme-toggle { padding: 8px; display: grid; place-items: center; line-height: 0; }
+#settings-open { margin-left: auto; padding: 8px; display: grid; place-items: center; line-height: 0; }
+#settings-open[hidden] { display: none; }
+/* Settings: a side rail (title and sections) beside the open section; the close button sits in the corner. One size
+   for every section, so switching does not jump. Choices are raised tiles in an inset well, like the app's toggles. */
+#settings { width: min(760px, 94vw); height: min(580px, 90vh); padding: 0; overflow: hidden; }
+#settings[open] { display: grid; grid-template-columns: 210px minmax(0, 1fr); }
+.settings-nav { display: flex; flex-direction: column; gap: 18px; padding: 24px 14px; background: var(--bg); }
+.settings-nav h2 { margin: 0 0 0 12px; font-size: 12px; letter-spacing: .3em; }
+.settings-nav [role=tablist] { display: grid; gap: 4px; }
+.settings-nav [role=tab] { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 12px; background: none; box-shadow: none; color: var(--muted); font-size: 13px; letter-spacing: 0; text-transform: none; text-align: left; }
+.settings-nav [role=tab]:hover { color: var(--text); }
+.settings-nav [role=tab][aria-selected=true] { background: var(--panel); box-shadow: var(--shadow-raised); color: var(--text); }
+.settings-nav [role=tab][aria-selected=true] svg { color: var(--accent-ink); }
+#settings .close { position: absolute; top: 14px; right: 14px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--muted); }
+#settings .close:hover { background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); }
+#settings [role=tabpanel] { overflow: auto; padding: 26px 32px 28px; }
+#settings [role=tabpanel][hidden] { display: none; }
+#settings .panel-head { margin: 0 40px 22px 0; }
+#settings .panel-head h3 { margin: 0; color: var(--text); font-size: 20px; font-weight: 300; letter-spacing: -.01em; text-transform: none; }
+#settings .panel-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+#settings .label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: var(--track-tight); }
+#settings form { display: grid; gap: 20px; }
+#settings form > p { margin: 0; }
+#settings .field { display: block; }
+#settings input[type=date], #settings input[type=text], #settings input[type=password] { width: 100%; padding: 10px 14px; border-radius: 12px; font-size: 14px; }
+#settings input[type=date] { width: auto; }
+#settings .settings-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+#settings :is(.err:empty, [hidden]) { display: none; }
+#settings .actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* Hidden radios; the tile they sit in shows the choice. */
+#settings :is(.choice, .options, .themes) input { position: absolute; opacity: 0; pointer-events: none; }
+#settings :is(.choice, .options, .themes) label { cursor: pointer; }
+#settings :is(.choice, .options, .themes) label:has(:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.current { display: flex; align-items: baseline; gap: 12px; margin: 0 0 22px; padding: 12px 16px; border-radius: 12px; background: var(--bg); box-shadow: var(--shadow-inset); }
+.current .label { margin: 0; }
+.current b { font-weight: 500; }
+.choice { display: inline-flex; gap: 4px; padding: 4px; border-radius: var(--pill); background: var(--bg); box-shadow: var(--shadow-inset); }
+.choice label span { display: block; padding: 7px 20px; border-radius: var(--pill); color: var(--muted); font-size: 13px; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.choice label:hover span { color: var(--text); }
+.choice label:has(:checked) span { background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); }
+.options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.options label > span { display: grid; gap: 3px; height: 100%; padding: 12px 14px; border-radius: 14px; background: var(--bg); box-shadow: var(--shadow-inset); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.options b { font-size: 14px; font-weight: 500; }
+.options small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.options label:has(:checked) > span { background: var(--raised); box-shadow: var(--shadow-raised), inset 0 0 0 1.5px var(--accent-ink); }
+.options label.danger:has(:checked) > span { box-shadow: var(--shadow-raised), inset 0 0 0 1.5px var(--bad); }
+.options label.danger:has(:checked) b { color: var(--bad); }
+.check-row { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.themes label { display: grid; gap: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+.themes label:has(:checked) { color: var(--text); }
+/* A small picture of the app in each theme: a background with a panel and two lines on it. */
+.theme-pic { position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-raised); transition: box-shadow var(--dur-fast) var(--ease); }
+.themes label:has(:checked) .theme-pic { box-shadow: var(--shadow-raised), 0 0 0 2px var(--accent-ink); }
+.theme-pic.light { background: #e9eaec; } .theme-pic.dark { background: #1e2024; }
+.theme-pic.system { background: linear-gradient(135deg, #e9eaec 50%, #1e2024 50%); }
+.theme-pic i { position: absolute; left: 14%; right: 14%; border-radius: 6px; }
+.theme-pic i:nth-child(1) { top: 18%; height: 40%; }
+.theme-pic i:nth-child(2) { top: 66%; height: 6%; right: 40%; }
+.theme-pic i:nth-child(3) { top: 78%; height: 6%; right: 56%; }
+.theme-pic.light i:nth-child(1) { background: #f4f5f6; } .theme-pic.light i:not(:first-child) { background: #c9ccd1; }
+.theme-pic.dark i:nth-child(1) { background: #2b2e34; } .theme-pic.dark i:not(:first-child) { background: #474b53; }
+.theme-pic.system i:nth-child(1) { background: linear-gradient(135deg, #f4f5f6 50%, #2b2e34 50%); } .theme-pic.system i:not(:first-child) { background: #8a8e96; }
+/* The key in use: a dot (green on, grey off) and where it came from. */
+.key-status { display: flex; align-items: center; gap: 10px; margin: 0 0 22px; padding: 12px 16px; border-radius: 12px; background: var(--bg); box-shadow: var(--shadow-inset); font-size: 13px; }
+.key-status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.key-status[data-state=on]::before { background: var(--raises); box-shadow: 0 0 0 4px color-mix(in srgb, var(--raises) 18%, transparent); }
+.key-row { display: flex; gap: 8px; }
+.key-row input { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.key-row button { flex: none; padding: 0 22px; }
+#settings .remove-key { justify-self: start; color: var(--bad); font-size: 12px; text-decoration-color: currentColor; }
+@media (max-width: 720px) {
+  #settings[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-nav { padding: 18px 14px 10px; gap: 10px; }
+  .settings-nav [role=tablist] { display: flex; overflow-x: auto; }
+  .settings-nav [role=tab] { width: auto; white-space: nowrap; }
+  #settings [role=tabpanel] { padding: 20px 18px 24px; }
+  .options, .themes { grid-template-columns: 1fr; }
+}
 .search { position: relative; flex: 0 1 280px; }
 #search { width: 100%; padding: 7px 16px; border-radius: var(--pill); font-size: 13px; }
 #search-results { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; margin: 6px 0 0; padding: 6px 0; list-style: none; background: var(--panel); border-radius: var(--radius); max-height: 60vh; overflow: auto; box-shadow: var(--shadow-pop); }

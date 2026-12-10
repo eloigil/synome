@@ -133,7 +133,7 @@ npm run build:demo     # rebuild both demo stores from demo/patients.js (no key,
 
 - **Provider:** Anthropic, the Claude API through the official `@anthropic-ai/sdk`.
 - **Model:** `claude-opus-5-5` only, with adaptive thinking. There is no fallback to another model.
-- **Where the key goes:** a file named `.env` in the project folder with one line, `ANTHROPIC_API_KEY=your-key` (see `.env.example`), then restart Synome. Judges use their own key; no key is committed, and `.env` is gitignored. The app only ever reports whether a key exists.
+- **Where the key goes:** paste it in Settings (the gear at the top right) → Claude API key; it takes effect at once. It is saved as `ANTHROPIC_API_KEY=…` in `.env` in the project folder, which you can also write by hand (see `.env.example`, then restart Synome). A key in `.env` wins over `ANTHROPIC_API_KEY` from the environment; removing the saved key in Settings falls back to the environment's. Judges use their own key; no key is committed, and `.env` is gitignored. The app only ever reports whether a key exists, where it came from and its last 4 characters.
 
 **Works without a key:** the 3D body, graph browsing and search, typed records through the confirmation table, documents (store and view), what if, trace-back, the "as of" time slider, dashboards and pinned charts, the query console, both demo patients, profile change with backup. The chat pane then shows how to add a key.
 

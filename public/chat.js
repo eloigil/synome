@@ -308,10 +308,9 @@ export function setupChat(pane, { showTab, openConsole }) {
     const box = el('div', null, 'chat-nokey');
     box.append(el('h3', 'The chat needs an API key'),
       el('p', 'The chat answers questions about your body and your results from your own graph, charts them, saves hypotheses, and turns sentences like "I started omeprazole 20 mg on 3 March" into rows for you to confirm.'),
-      el('p', 'To turn it on:'));
-    const ol = el('ol');
-    for (const s of ['Create a file named .env in the Synome project folder (next to package.json; .env.example shows the format).', 'Put one line in it: ANTHROPIC_API_KEY=your-key (a key from console.anthropic.com).', 'Restart Synome (stop it, then npm start).']) ol.append(el('li', s));
-    box.append(ol, el('p', 'Everything else works without a key: the 3D body, the graph, your records, Explore, Dashboards and the query console.', 'muted'));
+      button('Add a key in Settings', () => dispatchEvent(new CustomEvent('open-settings', { detail: 'ai' })), ''),
+      el('p', 'Or put ANTHROPIC_API_KEY=your-key in a file named .env in the project folder and restart Synome. Keys come from console.anthropic.com.', 'muted small'),
+      el('p', 'Everything else works without a key: the 3D body, the graph, your records, Explore, Dashboards and the query console.', 'muted'));
     body.replaceChildren(notice, box);
     keyless = true;
     fresh.hidden = true;

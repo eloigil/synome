@@ -8,7 +8,7 @@ import { safeUrl, GROW_NOTICE, RANGE_NOTICE, isAiAdded } from './shared.js';
 export { isAiAdded };
 
 export const AI_ADDED = 'AI-added';
-const NO_KEY = 'Adding knowledge needs an Anthropic API key (ANTHROPIC_API_KEY in a .env file in the project folder, then restart Synome).';
+const NO_KEY = 'Adding knowledge needs an Anthropic API key: add one in Settings (the gear at the top right).';
 const TRIGGER = { document: 'a document or typed entry named it', expand: 'you expanded a node', chat: 'you asked the chat', range: 'a range lookup' };
 
 let ai = null;

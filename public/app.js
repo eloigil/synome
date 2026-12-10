@@ -254,24 +254,81 @@ function setupTime(birthDate) {
   sync();
 }
 
-// Change sex or birth date: check first (what happens to the records), then apply, then reload the page.
+// Settings: one dialog with tabs for the profile, the theme and the Claude API key. open(tab) shows it on that tab.
+function setupSettings(me) {
+  const dialog = $('settings');
+  const tabs = { profile: $('set-tab-profile'), look: $('set-tab-look'), ai: $('set-tab-ai') };
+  const show = (name) => {
+    for (const [k, b] of Object.entries(tabs)) { b.setAttribute('aria-selected', String(k === name)); $(b.getAttribute('aria-controls')).hidden = k !== name; }
+    if (name === 'ai') showKey();
+    if (name === 'profile') resetProfile();
+  };
+  for (const [k, b] of Object.entries(tabs)) b.addEventListener('click', () => show(k));
+  const resetProfile = setupProfileChange(me);
+  const open = (tab = 'profile') => { show(tab); if (!dialog.open) dialog.showModal(); };
+  dialog.querySelector('.close').addEventListener('click', () => dialog.close());
+  $('settings-open').addEventListener('click', () => open());
+  addEventListener('open-settings', (e) => open(e.detail));
+  $('who').textContent = `${me.sex[0].toUpperCase()}${me.sex.slice(1)}, born ${me.birthDate}`;
+
+  // Theme: light, dark, or the computer's (no saved choice; follows it while the page is open).
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  let saved = null;
+  try { saved = localStorage.getItem('theme'); } catch {}
+  const apply = () => { document.documentElement.dataset.theme = saved ?? (dark.matches ? 'dark' : 'light'); };
+  dark.addEventListener('change', apply);
+  const choice = $('set-look');
+  choice.querySelector(`input[value=${saved ?? 'system'}]`).checked = true;
+  choice.addEventListener('change', (e) => {
+    saved = e.target.value === 'system' ? null : e.target.value;
+    try { saved ? localStorage.setItem('theme', saved) : localStorage.removeItem('theme'); } catch {}
+    apply();
+  });
+
+  // The Claude API key: where the one in use comes from (never the key itself), and a field to save a new one. Saving or
+  // removing reloads the page, so every AI feature starts again with the new key.
+  const keyForm = $('key-form'), status = $('key-status'), err = keyForm.querySelector('.err'), remove = keyForm.querySelector('.remove-key');
+  async function showKey() {
+    err.textContent = '';
+    try {
+      const k = await api('/api/settings/key');
+      const end = k.hint ? ` ending in …${k.hint}` : '';
+      status.textContent = !k.set ? 'No key: the chat, Read with AI, Expand and range lookups are off. Everything else works without one.'
+        : k.source === 'file' ? `In use: the key${end} saved in .env in the project folder.`
+        : `In use: ANTHROPIC_API_KEY${end} from the environment. A key saved here replaces it.`;
+      status.dataset.state = k.set ? 'on' : 'off';
+      remove.hidden = k.source !== 'file';
+      remove.textContent = k.fromEnvironment ? 'Remove saved key (use the environment\'s)' : 'Remove saved key';
+      for (const x of keyForm.elements) x.disabled = !k.editable;
+      if (!k.editable) err.textContent = 'This Synome cannot save a key: set ANTHROPIC_API_KEY before starting it.';
+    } catch (e) { status.textContent = e.message; }
+  }
+  const done = (message) => { try { sessionStorage.setItem('synome-flash', message); } catch {} location.reload(); };
+  keyForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    try { const k = await postJson('/api/settings/key', { key: keyForm.key.value }); keyForm.reset(); done(`Claude API key saved (ending in …${k.hint}).`); }
+    catch (e2) { err.textContent = e2.message; }
+  });
+  remove.addEventListener('click', async () => {
+    if (!(await ask('Remove the saved key?', ['It is deleted from .env in the project folder.'], 'Remove'))) return;
+    try { const k = await api('/api/settings/key', { method: 'DELETE' }); done(k.set ? 'Saved key removed: using ANTHROPIC_API_KEY from the environment.' : 'Saved key removed: the AI features are off.'); }
+    catch (e2) { err.textContent = e2.message; }
+  });
+  $('settings-open').hidden = false;
+}
+
+// Change sex or birth date: check first (what happens to the records), then apply, then reload the page. Returns a
+// function that puts the form back to the current profile.
 function setupProfileChange(me) {
-  const dialog = $('profile-dialog'), form = dialog.querySelector('form');
-  const apply = form.querySelector('button[type=submit]'), plan = $('plan'), error = dialog.querySelector('.err');
-  const confirmBoxes = dialog.querySelectorAll('.reset-confirm');
+  const form = $('profile-change');
+  const apply = form.querySelector('button[type=submit]'), plan = $('plan'), error = form.querySelector('.err');
+  const confirmBoxes = form.querySelectorAll('.reset-confirm');
   const input = () => ({ sex: form.sex.value, birthDate: form.birthDate.value, mode: form.mode.value, confirm: form.confirm.value, dropAdded: form.mode.value === 'reset' && form.dropAdded.checked });
   const stale = () => { apply.disabled = true; plan.replaceChildren(); error.textContent = ''; for (const b of confirmBoxes) b.hidden = form.mode.value !== 'reset'; };
   form.addEventListener('input', stale);
-  $('edit-profile').addEventListener('click', () => {
-    form.reset();
-    form.sex.value = me.sex; form.birthDate.value = me.birthDate;
-    const d = new Date();
-    form.birthDate.max = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).toLocaleDateString('en-CA');
-    stale();
-    dialog.showModal();
-  });
-  dialog.querySelector('.cancel').addEventListener('click', () => dialog.close());
-  dialog.querySelector('.check').addEventListener('click', async () => {
+  const check = form.querySelector('.check');
+  check.addEventListener('click', async () => {
     error.textContent = '';
     try {
       const p = await postJson('/api/profile/change', { ...input(), dryRun: true });
@@ -307,29 +364,28 @@ function setupProfileChange(me) {
       apply.disabled = false;
     }
   });
+  return () => {
+    form.reset();
+    form.sex.value = me.sex; form.birthDate.value = me.birthDate;
+    const d = new Date();
+    form.birthDate.max = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).toLocaleDateString('en-CA');
+    stale();
+  };
 }
 
 try {
   const { profile, demo, demos } = await api('/api/profile');
   const me = profile ?? await askProfile(demos);
-  $('who').textContent = `${me.sex}, born ${me.birthDate}`;
   showGraph($('graph'), $('legend'), $('details'));
   // "/" jumps to the search box from anywhere outside a text field.
-  // Light / dark: flips the theme set in index.html and remembers it.
-$('theme-toggle').addEventListener('click', () => {
-  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = t;
-  try { localStorage.setItem('theme', t); } catch {}
-});
 addEventListener('keydown', (e) => { if (e.key === '/' && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); $('search').focus(); } });
   const showTab = setupTabs();
   setupRecords($('records-pane'), { showTab, docDialog: $('doc-dialog') });
   setupTime(me.birthDate);
-  setupProfileChange(me);
+  setupSettings(me);
   const openConsole = setupConsole($('console'));
   setupExplore($('explore-pane'), { showTab, openConsole });
   const chat = setupChat($('chat-pane'), { showTab, openConsole });
-  $('edit-profile').hidden = false;
   const showView = setupViews();
   if (demo) setupDemo(demo, demos, { showView, showTab, openConsole, chat });
   const first = recordsChanged(); // first state of the person (today)
