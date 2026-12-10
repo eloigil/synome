@@ -25,7 +25,7 @@ test('atlas matches the documented shape', () => {
 });
 
 // tools/male_tuck.py: moved positions live in their own file; the chunks (shared with the female body) do not change.
-test('male parts tucked under the skin: offsets fit the file, the female atlas has none', () => {
+test('male parts tucked under the skin: offsets fit the file', () => {
   const size = fs.statSync(new URL('../public/models/male/' + atlas.tucked.url, import.meta.url)).size;
   assert.equal(size, atlas.tucked.bytes);
   const tucked = atlas.parts.filter((p) => p.tucked != null);
@@ -48,7 +48,6 @@ test('store builds from the real atlas', () => {
   assert.deepEqual(roots, ['anatomical entity', 'physical anatomical entity']);
   assert.equal(getPart(conn, 'FJ0'), null);
   assert.equal(conn.query("MATCH (s:Structure) WHERE toLower(s.name) = 'uterus' RETURN count(s) AS n").rows[0].n, 0);
-  assert.equal(conn.query('MATCH (m:Mesh) WHERE m.shared RETURN count(m) AS n').rows[0].n, 0);
   // A second build must not touch the existing graph.
   assert.throws(() => buildStore(conn, { sex: 'female', birthDate: '1990-01-01' }, atlas), { status: 409 });
   assert.equal(conn.query('MATCH (p:Profile) RETURN count(p) AS n').rows[0].n, 1);
@@ -134,7 +133,6 @@ test('HTTP API and static files', async (t) => {
   const part = await request(port, 'GET', '/api/part/FJ1252');
   assert.equal(part.status, 200);
   assert.equal(part.json.structure.fma, 'FMA59763');
-  assert.equal(part.json.mesh.shared, false);
   assert.equal((await request(port, 'GET', '/api/part/FJ1423M')).status, 200); // mirrored left-side ids end in M
   assert.equal((await request(port, 'GET', '/api/part/FJ1')).status, 404);
   assert.equal((await request(port, 'GET', "/api/part/x'%20OR%201=1")).status, 400);
@@ -153,11 +151,58 @@ test('HTTP API and static files', async (t) => {
 });
 
 // ---------- female body ----------
+// The female body is the male model fitted to a female shape (tools/female_reskin.py): the same parts with the same ids
+// and concepts, except the sex-specific ones.
 const female = readAtlas('female');
 const femaleDir = fileURLToPath(new URL('../public/models/female/', import.meta.url));
+const MALE_ONLY = /penis|testi[sc]|scrot|prostat|deferent|epididym|seminal|^Urethra$|^Pubic hair$/i;
+const HER_OWN_MESH = ['FJ2810', 'FJ2812', 'FJ2813']; // skin, eyebrows, hair of head: the male parts' identities, her own geometry
+const maleParts = new Map(atlas.parts.map((p) => [p.id, p]));
+const keptMale = atlas.parts.filter((p) => !MALE_ONLY.test(p.name));
+const femaleOnly = female.parts.filter((p) => !maleParts.has(p.id));
+const HIERARCHY_DIFFERENCES = 0; // links between unchanged structures that differ between the two bodies
+
+test('female atlas: the male parts without the male-only ones, plus the female-only ones', () => {
+  assert.equal(female.sex, 'female');
+  assert.equal(atlas.parts.length - keptMale.length, 26);
+  const byId = new Map(female.parts.map((p) => [p.id, p]));
+  assert.equal(byId.size, female.parts.length, 'duplicate part ids');
+  for (const m of keptMale) {
+    const p = byId.get(m.id);
+    assert.ok(p, `${m.id} ${m.name} is missing from the female atlas`);
+    assert.deepEqual([p.name, p.conceptId, p.system], [m.name, m.conceptId, m.system], m.id);
+  }
+  assert.equal(female.parts.length, keptMale.length + femaleOnly.length);
+  assert.equal(femaleOnly.length, 58);
+  for (const p of femaleOnly) assert.ok(/^VH_F_/.test(p.id) && !p.shared && (p.system === 'reproductive' || /^(Left|Right) uterine (artery|vein)$/.test(p.name)), `${p.id} ${p.name} is not a female-only part`);
+  for (const name of ['Left ovary', 'Right ovary', 'Vagina', 'Body of uterus', 'Left nipple', 'Right mammary lobes']) assert.ok(femaleOnly.some((p) => p.name === name), name);
+  // Concepts: every male concept that still has a part is there under the same name with the same kept parts; a concept
+  // the male atlas does not have covers female-only parts and nothing else.
+  const kept = new Set(keptMale.map((p) => p.id)), own = new Set(femaleOnly.map((p) => p.id));
+  const concepts = new Map(female.concepts.map((c) => [c.id, c]));
+  assert.equal(concepts.size, female.concepts.length, 'duplicate concept ids');
+  const maleConcepts = new Map(atlas.concepts.map((c) => [c.id, c]));
+  for (const m of atlas.concepts) {
+    const want = m.elements.filter((e) => kept.has(e)).sort(), c = concepts.get(m.id);
+    if (!want.length && !c) continue; // a male-only structure
+    assert.ok(c, `concept ${m.id} ${m.name} is missing`);
+    assert.equal(c.name, m.name);
+    assert.deepEqual(c.elements.filter((e) => kept.has(e)).sort(), want, `${m.id} ${m.name}`);
+  }
+  for (const c of female.concepts) {
+    assert.ok(c.elements.length && c.elements.every((e) => byId.has(e)), `${c.id} elements`);
+    if (!maleConcepts.has(c.id)) assert.ok(c.elements.every((e) => own.has(e)), `${c.id} ${c.name} is not in the male atlas but covers male parts`);
+  }
+  for (const p of female.parts) assert.ok(concepts.has(p.conceptId), `${p.id} has no concept`);
+  // The same hierarchy: a link between two structures that both bodies have, with the same parts in both, is in both.
+  const same = (id) => maleConcepts.has(id) && concepts.has(id) && maleConcepts.get(id).elements.length === concepts.get(id).elements.length && concepts.get(id).elements.every((e) => kept.has(e));
+  const links = (a) => new Set(hierarchy(a).filter((e) => same(e.child) && same(e.parent)).map((e) => `${e.child}>${e.parent}`));
+  const his = links(atlas), hers = links(female);
+  const differ = [...his].filter((e) => !hers.has(e)).concat([...hers].filter((e) => !his.has(e)));
+  assert.ok(differ.length <= HIERARCHY_DIFFERENCES, `${differ.length} links differ: ${differ.slice(0, 20).join(' ')}`);
+});
 
 test('female atlas format is valid', () => {
-  assert.equal(female.sex, 'female');
   const own = female.chunks.filter((c) => !c.shared);
   let bytes = 0;
   const files = female.chunks.map((c) => {
@@ -170,21 +215,18 @@ test('female atlas format is valid', () => {
     return file;
   });
   assert.ok(bytes < 40e6, `female assets are ${bytes} bytes`);
-  const maleParts = new Map(atlas.parts.map((p) => [p.id, p]));
-  const concepts = new Set(female.concepts.map((c) => c.id));
-  const ids = new Set();
   const buffers = new Map();
   for (const p of female.parts) {
-    assert.ok(!ids.has(p.id), `duplicate ${p.id}`); ids.add(p.id);
-    assert.ok(concepts.has(p.conceptId), `${p.id} has no concept`);
     const c = female.chunks[p.chunk];
     assert.ok(c, `${p.id} chunk`);
     assert.ok(p.positions % 4 === 0 && p.normals % 2 === 0 && p.indices % 4 === 0, `${p.id} alignment`);
     assert.ok(p.normals >= p.positions + p.vertexCount * 12 && p.indices >= p.normals + p.vertexCount * 6 && p.indices + p.indexCount * 4 <= c.bytes, `${p.id} offsets`);
+    assert.equal(p.matrix, undefined, `${p.id}: positions are stored in her body's frame`);
+    // Her own meshes: her skin, hair and eyebrows, and the female-only parts. Everything else is male geometry.
+    assert.equal(!p.shared, HER_OWN_MESH.includes(p.id) || !maleParts.has(p.id), `${p.id} shared`);
     if (p.shared) {
       const m = maleParts.get(p.id);
-      assert.ok(m && c.url.endsWith(path.basename(atlas.chunks[m.chunk].url)) && m.positions === p.positions && m.indices === p.indices, `${p.id} male reference`);
-      assert.ok(p.matrix.length === 16 && p.matrix.every(Number.isFinite), `${p.id} matrix`);
+      assert.ok(c.shared && c.url.endsWith(path.basename(atlas.chunks[m.chunk].url)) && m.positions === p.positions && m.indices === p.indices && m.vertexCount === p.vertexCount, `${p.id} male reference`);
     } else {
       assert.equal(c.shared, undefined);
       if (!buffers.has(p.chunk)) buffers.set(p.chunk, fs.readFileSync(files[p.chunk]));
@@ -196,9 +238,9 @@ test('female atlas format is valid', () => {
   assert.equal(own.length + atlas.chunks.length, female.chunks.length);
 });
 
-// tools/female_reskin.py: her own parts are in her chunks; every shared male part has its place in her body (positions
-// and normals, in the frame of its matrix) in body-tucked.bin.
-test('female shared parts are fitted to her body', () => {
+// tools/female_reskin.py: every male part has its place in her body (positions and normals, in her body's frame) in
+// body-tucked.bin; the male chunks only give its triangles.
+test('female: the male parts are fitted to her body', () => {
   const size = fs.statSync(path.join(femaleDir, female.tucked.url)).size;
   assert.equal(size, female.tucked.bytes);
   assert.equal(female.tucked.normals, true);
@@ -210,7 +252,7 @@ test('female shared parts are fitted to her body', () => {
     assert.equal(p.tucked, end, `${p.id} offset`);
     end += Math.ceil(p.vertexCount * 18 / 4) * 4;
   }
-  // After the positions: the triangle lists of shared parts that have some triangles left out in her body.
+  // After the positions: the triangle lists of parts that have some triangles left out in her body.
   const tuckedFile = fs.readFileSync(path.join(femaleDir, female.tucked.url));
   for (const p of female.parts.filter((x) => x.tuckedIndices != null)) {
     assert.ok(p.shared && p.tuckedIndices === end && p.tuckedIndexCount % 3 === 0 && p.tuckedIndexCount < p.indexCount, `${p.id} triangle list`);
@@ -219,13 +261,22 @@ test('female shared parts are fitted to her body', () => {
     end += p.tuckedIndexCount * 4;
   }
   assert.equal(end, size);
-  const skin = female.parts.find((p) => p.name === 'Skin');
-  assert.ok(!skin.shared && skin.bounds[1][1] > 1.55 && skin.bounds[1][1] < 1.7);
-  // Parts stay within reach of the skin's box: nothing was flung away by the fit.
-  for (const p of female.parts.filter((x) => !x.shared)) for (let a = 0; a < 3; a++) assert.ok(p.bounds[0][a] > skin.bounds[0][a] - 0.02 && p.bounds[1][a] < skin.bounds[1][a] + 0.02, `${p.id} lies outside the body`);
+  const skin = female.parts.find((p) => p.id === 'FJ2810');
+  assert.ok(skin.name === 'Skin' && !skin.shared && skin.bounds[1][1] > 1.55 && skin.bounds[1][1] < 1.7);
+  // Every part stays within reach of the skin's box (hair stands a little off it): nothing was flung away by the fit,
+  // and the stored positions say the same as the bounds.
+  for (const p of female.parts) {
+    for (let a = 0; a < 3; a++) assert.ok(p.bounds[0][a] > skin.bounds[0][a] - 0.03 && p.bounds[1][a] < skin.bounds[1][a] + 0.03, `${p.id} ${p.name} lies outside the body`);
+    if (!p.shared) continue;
+    const v = new Float32Array(tuckedFile.buffer, tuckedFile.byteOffset + p.tucked, p.vertexCount * 3);
+    assert.ok(v.every(Number.isFinite), `${p.id} positions`);
+    let top = -Infinity;
+    for (let k = 1; k < v.length; k += 3) top = Math.max(top, v[k]);
+    assert.ok(Math.abs(top - p.bounds[1][1]) < 1e-4, `${p.id} bounds`);
+  }
 });
 
-test('female store: female organs, no male-only parts, shared parts flagged', () => {
+test('female store: the male structures, female organs, no male-only parts', () => {
   const conn = openStore(path.join(tmp, 'female.rl')).connect();
   const counts = buildStore(conn, { sex: 'female', birthDate: '1990-03-04' });
   assert.equal(counts.meshes, female.parts.length);
@@ -235,28 +286,22 @@ test('female store: female organs, no male-only parts, shared parts flagged', ()
   assert.ok(one("MATCH (:Mesh)-[:DEPICTS]->(s:Structure)-[:WITHIN]->{0,3}(u:Structure {name: 'uterus'}) RETURN count(s) AS n") > 0, 'uterus has meshes');
   assert.equal(one("MATCH (s:Structure) WHERE toLower(s.name) IN ['prostate', 'testis', 'penis'] RETURN count(s) AS n"), 0);
   assert.equal(one("MATCH (m:Mesh) WHERE m.name IN ['Prostate', 'Left testis', 'Glans penis'] RETURN count(m) AS n"), 0);
-  assert.equal(one('MATCH (m:Mesh) WHERE m.shared RETURN count(m) AS n'), female.parts.filter((p) => p.shared).length);
   const roots = conn.query('MATCH (s:Structure) WHERE NOT (s)-[:WITHIN]->() RETURN s.name AS n ORDER BY n').rows.map((r) => r.n);
   assert.deepEqual(roots, ['anatomical entity', 'physical anatomical entity']);
   assert.equal(one("MATCH (m:Mesh) WHERE NOT (m)-[:DEPICTS]->(:Structure)-[:WITHIN]->{0,30}(:Structure {fma: 'FMA61775'}) RETURN count(m) AS n"), 0);
-  // No structure is shown twice: a shared mesh never depicts a structure that has a female mesh at or below it.
-  assert.equal(one('MATCH (m:Mesh {shared: true})-[:DEPICTS]->(s:Structure)<-[:WITHIN*0..]-(:Structure)<-[:DEPICTS]-(:Mesh {shared: false}) RETURN count(DISTINCT s) AS n'), 0);
   const parents = (name) => conn.query('MATCH (:Structure {name: $name})-[:WITHIN]->(p) RETURN p.name AS n ORDER BY n', { name }).rows.map((r) => r.n);
   assert.deepEqual(parents('uterus'), ['female reproductive system', 'genital system']);
-  assert.deepEqual(parents('larynx'), ['respiratory system']);
-  assert.deepEqual(parents('laryngeal cartilage'), ['larynx']);
-  // The complete male hip bones replace the female ilium.
-  assert.equal(getPart(conn, 'FJ3288').mesh.shared, true);
+  // The parts the old female body took from another dataset are the male model's now: same ids, same structures.
   assert.equal(getPart(conn, 'VH_F_ilium_compact_bone_L'), null);
-  assert.equal(getPart(conn, 'FJ3262').mesh.shared, true); // left humerus comes from the male model
-  const uterus = getPart(conn, 'VH_F_body_of_uterus');
-  assert.equal(uterus.mesh.shared, false);
-  assert.ok(uterus.parents.some((p) => p.name === 'uterus'));
-  // Female parts reuse the male hierarchy where the crosswalk matches it (here: the left femur's FMA id).
-  assert.equal(getPart(conn, 'VH_F_femur_L').structure.fma, 'FMA24475');
+  assert.equal(getPart(conn, 'VH_F_femur_L'), null);
+  for (const name of ['Left femur', 'Left humerus', 'Stomach', 'Skin']) {
+    const m = atlas.parts.find((p) => p.name === name);
+    assert.equal(getPart(conn, m.id).structure.fma, m.conceptId, name);
+  }
+  assert.ok(getPart(conn, 'VH_F_body_of_uterus').parents.some((p) => p.name === 'uterus'));
 });
 
-test('API returns the shared flag for a female profile', async (t) => {
+test('API serves a female profile', async (t) => {
   const server = createServer(path.join(tmp, 'http-female', 'synome.rl'));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
@@ -264,11 +309,8 @@ test('API returns the shared flag for a female profile', async (t) => {
   const created = await request(port, 'POST', '/api/profile', { body: '{"sex":"female","birthDate":"1985-07-14"}', headers: { 'Content-Type': 'application/json' } });
   assert.equal(created.status, 201);
   assert.equal(created.json.counts.meshes, female.parts.length);
-  const humerus = await request(port, 'GET', '/api/part/FJ3262');
-  assert.equal(humerus.json.mesh.shared, true);
-  const ovary = await request(port, 'GET', '/api/part/VH_F_left_ovary');
-  assert.equal(ovary.status, 200);
-  assert.equal(ovary.json.mesh.shared, false);
+  assert.equal((await request(port, 'GET', '/api/part/FJ3262')).json.mesh.name, 'Left humerus');
+  assert.equal((await request(port, 'GET', '/api/part/VH_F_left_ovary')).status, 200);
   assert.equal((await request(port, 'GET', '/api/part/FJ3139')).status, 404); // prostate
   assert.equal((await request(port, 'GET', '/models/female/atlas.json')).status, 200);
   assert.equal((await request(port, 'GET', '/models/female/ATTRIBUTION.md')).status, 200);
@@ -365,7 +407,7 @@ test('neighbourhood of a known node, capped per relationship group', () => {
   const g = Object.fromEntries(stomach.groups.map((x) => [`${x.type}:${x.out}`, x]));
   assert.deepEqual(g['WITHIN:true'].nodes.map((n) => n.name), ['organ with organ cavity', 'upper gastrointestinal tract']);
   assert.deepEqual(g['DEPICTS:false'].nodes.map((n) => [n.name, n.labels]), [['Stomach', ['Mesh']]]);
-  assert.deepEqual(stomach.meshes, { count: 1, shared: 0, shownOn: [] });
+  assert.deepEqual(stomach.meshes, { count: 1, shownOn: [] });
   // A hub: 77 children, 12 returned by default, all of them on request.
   const hub = idOf(conn, 'systemic arterial tree');
   const contains = getNode(conn, hub).groups.find((x) => x.type === 'WITHIN' && !x.out);
@@ -377,7 +419,7 @@ test('neighbourhood of a known node, capped per relationship group', () => {
   assert.equal(getNode(conn, '4:rl-id:n999999999'), null);
   // A mesh node shows itself in 3D; the profile has no mesh.
   const mesh = g['DEPICTS:false'].nodes[0].id;
-  assert.deepEqual(coveredMeshes(conn, mesh), [{ id: 'FJ2564', shared: false }]);
+  assert.deepEqual(coveredMeshes(conn, mesh), [{ id: 'FJ2564' }]);
   const profile = conn.query('MATCH (p:Profile) RETURN elementId(p) AS id').rows[0].id;
   assert.deepEqual(coveredMeshes(conn, profile), []);
   assert.equal(getNode(conn, profile).node.properties.birthDate, '1980-05-01');
@@ -391,14 +433,10 @@ test('a concept covers every mesh at or below it', () => {
   assert.equal(coveredMeshes(conn, idOf(conn, 'anatomical entity')).length, 2234);
 });
 
-test('female: a multi-mesh concept and shared-model counts', () => {
+test('female: a multi-mesh concept', () => {
   const { conn } = store('female');
   const uterus = getNode(conn, idOf(conn, 'uterus'));
   assert.ok(uterus.meshes.count > 1, `uterus covers ${uterus.meshes.count} meshes`);
-  assert.equal(uterus.meshes.shared, 0);
-  const humerus = conn.query("MATCH (m:Mesh {id: 'FJ3262'})-[:DEPICTS]->(s) RETURN elementId(s) AS id").rows[0].id;
-  const h = getNode(conn, humerus);
-  assert.ok(h.meshes.shared > 0 && h.meshes.shared === h.meshes.count, JSON.stringify(h.meshes));
   assert.ok(search(conn, 'uterus').some((r) => r.name === 'uterus'));
   assert.equal(search(store('male').conn, 'uterus').filter((r) => r.name === 'uterus').length, 0);
 });
@@ -595,10 +633,6 @@ for (const sex of ['male', 'female']) {
     for (const [name, cypher] of EXAMPLES.filter(([n]) => !DEMO_EXAMPLES.some(([d]) => d === n))) {
       const r = await consoleQuery(s.console, cypher);
       assert.ok(r.rowCount > 0, `${name} returned no rows`);
-    }
-    if (sex === 'female') {
-      const shared = await consoleQuery(s.console, EXAMPLES.find(([n]) => n === 'Shared model parts')[1]);
-      assert.ok(shared.rows.some((row) => row[2] > 0));
     }
   });
 }

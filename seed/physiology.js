@@ -1,6 +1,6 @@
 // Processes (what the body does) and molecules (what it measures, targets or signals with).
 // AI-drafted, unverified. Conventions: see the header of knowledge.js.
-const skin = { male: 'FMA7163 skin', female: 'UBERON:0002097 skin of body' };
+const skin = 'FMA7163 skin';
 
 export const processes = [
   // digestion and absorption

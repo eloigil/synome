@@ -565,7 +565,6 @@ export function showGraph(svgBox, legend, details) {
       const on = meshes.shownOn?.length ? `, shown on: ${meshes.shownOn.slice(0, 4).join(', ')}${meshes.shownOn.length > 4 ? ` and ${meshes.shownOn.length - 4} more` : ''}` : '';
       row('In 3D', `${meshes.count} part${meshes.count === 1 ? '' : 's'}${on}`);
     }
-    if (meshes.shared) row('Model', meshes.shared === meshes.count ? 'Shared model (male-derived, fitted to this body)' : `${meshes.shared} of ${meshes.count} parts are the shared (male-derived) model`, 'shared');
     const title = el('h2', nameOf(node));
     if (seed) title.append(' ', el('span', 'AI-drafted, unverified', 'badge'));
     if (added) title.append(' ', badge());

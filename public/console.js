@@ -70,11 +70,6 @@ ORDER BY hops LIMIT 10`],
   ['Parts per body system', `MATCH (m:Mesh)
 RETURN m.system AS system, count(*) AS parts
 ORDER BY parts DESC`],
-  ['Shared model parts', `// In a female store, which 3D parts are the shared (male-derived) model, per system
-MATCH (m:Mesh)
-RETURN m.system AS system, count(*) AS parts,
-       sum(CASE WHEN m.shared THEN 1 ELSE 0 END) AS sharedParts
-ORDER BY sharedParts DESC`],
   ['Children of an organ', `MATCH (c:Structure)-[:WITHIN]->(:Structure {name: 'heart'})
 RETURN c AS part, c.fma AS id
 ORDER BY c.name`],
@@ -217,7 +212,7 @@ const EXAMPLE_GROUPS = [
   ['Your records', ['My records', 'Latest result per marker', 'My normal ranges', 'Ferritin over time, with medicines', 'Low results while on a medicine',
     'Abnormal results → recorded symptoms', 'Documents → findings → body parts', 'What each document produced', 'AI-made items, labelled', 'Profile']],
   ['Cause and effect', ['What moves ferritin', 'Omeprazole → haemoglobin', 'My abnormal results → my symptoms', 'What if: omeprazole taken', 'Trace back: fatigue', 'Causes of fatigue']],
-  ['Body and anatomy', ['Children of an organ', 'Path up to the root', '3D parts behind a concept', 'Parts per body system', 'Shared model parts', 'Biggest hubs', 'Fulltext search']],
+  ['Body and anatomy', ['Children of an organ', 'Path up to the root', '3D parts behind a concept', 'Parts per body system', 'Biggest hubs', 'Fulltext search']],
 ];
 
 export function setupConsole(dialog) {

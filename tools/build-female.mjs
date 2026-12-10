@@ -1,4 +1,6 @@
-// Build public/models/female/ from the decimated HuBMAP female parts plus shared BodyParts3D parts.
+// Intermediate build of the HuBMAP female body (decimated HuBMAP parts plus BodyParts3D parts placed in the donor's
+// body). tools/female_reskin.py reads it from raw/female-build and makes the body the app shows: the male model fitted
+// to her skin, with only the female-only parts taken from here. Pass raw/female-build as the out dir.
 //   node tools/build-female.mjs <dir with glb-parts.json + glb-parts.bin> <crosswalk.csv> [out dir]
 // The out dir defaults to public/models/female; pass a scratch dir to check a rebuild is identical.
 // Step 1 (Blender, tools/female_glb_export.py) makes the glb-parts files from the raw GLB.
@@ -87,7 +89,7 @@ const maleBox = (test) => {
 // vessels and sheets (mesentery, taeniae) of organs the female atlas models itself are left out
 // too: they follow the male organs' layout and would float beside hers. The male urethra runs
 // through the penis, so it is male-only; the female body has no urethra (a known gap).
-const MALE_ONLY = /penis|testic|scrot|prostat|deferent|epididym|seminal|^Urethra$|^Pubic hair$/i;
+const MALE_ONLY = /penis|testi[sc]|scrot|prostat|deferent|epididym|seminal|^Urethra$|^Pubic hair$/i;
 const FEMALE_VESSELS = /aort|vena cava|coronary|cardiac vein|coronary sinus|ventricular branch|pulmonary|renal (artery|vein)|of (left|right) renal|mesenteric|colic|sigmoid|rectal|hepatic|portal|splenic|celiac|cystic|pancrea|ileocolic|ileal branch|ophthalmic|ciliary|retinal|^Brachiocephalic artery$|common iliac vein|internal iliac vein|internal pudendal vein|median sacral vein|bronchial branch of arch/i;
 const FEMALE_HAS = {
   integumentary: () => true, urinary: () => true, cardiac: () => true, lymphatic: () => true, reproductive: () => true,

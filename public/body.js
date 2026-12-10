@@ -24,7 +24,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   const buffers = await Promise.all(atlas.chunks.map((c) => fetchOk(chunkUrl(c.url)).then((r) => r.arrayBuffer())));
   // A part's own place in this body, where it differs from the chunk's: `tucked` is the offset of its positions in this
   // file (followed by its normals, if atlas.tucked.normals). Male: inner parts that poked out through the skin, moved
-  // under it (tools/male_tuck.py). Female: the shared male parts, fitted to her body (tools/female_reskin.py). The
+  // under it (tools/male_tuck.py). Female: every male part, fitted to her body (tools/female_reskin.py). The
   // chunks keep the original male positions, which both read.
   const tucked = atlas.tucked && await fetchOk(base + atlas.tucked.url).then((r) => r.arrayBuffer());
 
@@ -67,8 +67,6 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
     const mesh = new THREE.Mesh(g, materials[p.system] ?? fallback);
     mesh.matrixAutoUpdate = false;
-    // Shared parts of the female body are male geometry placed by a fitted matrix.
-    if (p.matrix) mesh.matrix.fromArray(p.matrix);
     mesh.userData.part = p;
     scene.add(mesh);
     meshes.set(p.id, mesh);

@@ -6,7 +6,7 @@ import { KNOWLEDGE_LABELS, LINKS, SEED_VERSION, loadKnowledge, LABELS as KNOWLED
 import { AI_ADDED } from './public/shared.js';
 
 const { Database } = relate;
-// The female atlas (tools/build-female.mjs) has the same shape; its shared parts are male meshes.
+// The female atlas (tools/female_reskin.py) has the same shape and the same parts, except the sex-specific ones.
 export const readAtlas = (sex) => JSON.parse(fs.readFileSync(new URL(`./public/models/${sex}/atlas.json`, import.meta.url)));
 
 // Open (or create) the store. One writer per file: the app holds this handle for its whole life.
@@ -68,8 +68,8 @@ export function hierarchy(atlas) {
 }
 
 // Build the whole graph in one transaction, so a failure leaves no half-built store.
-// Structure.fma is the concept key: an FMA id, or for female-only concepts the HuBMAP crosswalk's
-// UBERON/FMA id, or "HRA:<node>" for a female part the crosswalk does not cover.
+// Structure.fma is the concept key: an FMA id, or for a female-only concept (uterus, breast parts) the HuBMAP
+// crosswalk's UBERON/FMA id, or "HRA:<node>" for a female-only part the crosswalk does not cover.
 // Also run at every start, so stores built before an index existed gain it.
 // Search covers every named node type, by name, aliases and drug class (a list of text, which Relate's fulltext indexes
 // directly). Relate cannot widen an existing fulltext index, so one built for fewer labels is dropped and recreated.
@@ -91,9 +91,8 @@ export function buildAnatomy(conn, atlas) {
   conn.query('UNWIND $rows AS r CREATE (:Structure {fma: r.id, name: r.name})',
     { rows: atlas.concepts.map((c) => ({ id: c.id, name: c.name })) });
   conn.query(`UNWIND $rows AS r MATCH (s:Structure {fma: r.conceptId})
-    CREATE (m:Mesh {id: r.id, name: r.name, system: r.system})-[:DEPICTS]->(s)
-    SET m.shared = r.shared`,
-    { rows: atlas.parts.map((p) => ({ id: p.id, name: p.name, system: p.system, conceptId: p.conceptId, shared: p.shared === true })) });
+    CREATE (m:Mesh {id: r.id, name: r.name, system: r.system})-[:DEPICTS]->(s)`,
+    { rows: atlas.parts.map((p) => ({ id: p.id, name: p.name, system: p.system, conceptId: p.conceptId })) });
   conn.query(`UNWIND $rows AS r MATCH (c:Structure {fma: r.child}), (p:Structure {fma: r.parent})
     CREATE (c)-[:WITHIN]->(p)`, { rows: edges });
 }
@@ -130,7 +129,7 @@ export function getPart(conn, meshId) {
     OPTIONAL MATCH (s)-[:WITHIN]->(p:Structure)
     WITH m, s, collect(DISTINCT p {.fma, .name}) AS parents
     OPTIONAL MATCH (c:Structure)-[:WITHIN]->(s)
-    RETURN m {.id, .name, .system, shared: coalesce(m.shared, false)} AS mesh, s {.fma, .name, id: elementId(s)} AS structure, parents,
+    RETURN m {.id, .name, .system} AS mesh, s {.fma, .name, id: elementId(s)} AS structure, parents,
            collect(DISTINCT c {.fma, .name}) AS children`, { meshId }).rows[0];
   return row ?? null;
 }
@@ -173,7 +172,7 @@ export function getNode(conn, id, { limit = 12, only = null, asOf = null } = {})
     ORDER BY type, out DESC`, { id, limit, type: only?.type ?? null, out: only?.out ?? null, asOf }).rows;
   const meshes = coveredMeshes(conn, id);
   const shownOn = node.labels.some((l) => KNOWLEDGE_LABELS.includes(l)) ? conn.query(`${ANCHORS} RETURN [a IN anchors | a.name] AS names`, { id }).rows[0].names : [];
-  return { node: plain(node), groups, meshes: { count: meshes.length, shared: meshes.filter((m) => m.shared).length, shownOn } };
+  return { node: plain(node), groups, meshes: { count: meshes.length, shownOn } };
 }
 
 // Every mesh that shows a node in 3D: a Mesh shows itself; a Structure is shown by the meshes depicting it or
@@ -196,8 +195,8 @@ export function coveredMeshes(conn, id) {
   return conn.query(`${ANCHORS}
     UNWIND CASE WHEN size(anchors) = 0 THEN [null] ELSE anchors END AS a
     OPTIONAL MATCH (a)<-[:WITHIN*0..]-(:Structure)<-[:DEPICTS]-(m:Mesh)
-    WITH n, collect(DISTINCT m {.id, shared: coalesce(m.shared, false)}) AS ms
-    RETURN CASE WHEN n:Mesh THEN [n {.id, shared: coalesce(n.shared, false)}] ELSE ms END AS meshes`, { id }).rows[0]?.meshes ?? [];
+    WITH n, collect(DISTINCT m {.id}) AS ms
+    RETURN CASE WHEN n:Mesh THEN [n {.id}] ELSE ms END AS meshes`, { id }).rows[0]?.meshes ?? [];
 }
 
 // The fulltext syntax has operators (AND, ~, ^, *, field:) and no documented escape, so user input is

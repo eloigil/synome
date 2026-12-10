@@ -84,5 +84,5 @@ A local web app that holds a graph of the human body (anatomy down to molecules)
 ## 10. Known limits to be honest about in the README
 
 - Biology is AI-drafted and unverified.
-- The female body uses shared (male-derived) skeleton, muscles and nerves.
+- The female body is the male model fitted to a female shape; only the sex-specific parts are her own.
 - Document content leaves the machine when the AI features are used.

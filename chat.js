@@ -105,7 +105,7 @@ export const SYSTEM = `You are the assistant inside Synome, a local app that hol
 
 # The graph (Relate, an embedded Cypher database: no APOC, no GDS, no CALL to custom procedures except db.index.fulltext.queryNodes)
 Node labels and key properties:
-- Structure {fma, name}: anatomy concept (FMA id); (:Structure)-[:WITHIN]->(:Structure) is part-of. Mesh {id, name, system, shared}: a 3D part, (:Mesh)-[:DEPICTS]->(:Structure).
+- Structure {fma, name}: anatomy concept (FMA id); (:Structure)-[:WITHIN]->(:Structure) is part-of. Mesh {id, name, system}: a 3D part, (:Mesh)-[:DEPICTS]->(:Structure).
 - Knowledge, each with a stable id '<kind>:<slug>', name, description, aliases: System (system:…), Process (process:…), Molecule (molecule:…), Marker (marker:…, also unit, altUnit, panel), Condition (condition:…), Symptom (symptom:…), Medication (medication:…, also class), Gene (gene:…, only when added on demand). The AI-drafted seed has source 'seed'; knowledge added on demand has source 'ai' with reason, addedBy, sources (URLs) and run, and so do the links and ranges added with it.
 - Range {sex: 'male'|'female'|'any', ageMin, ageMax, low, high, unit}: (:Marker)-[:HAS_RANGE]->(:Range).
 - Profile {sex, birthDate}.
