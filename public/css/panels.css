@@ -130,7 +130,7 @@ table.rows tr.msg td { padding: 0 4px 8px 28px; font-size: 12px; border-bottom: 
 table.rows tr.msg td > * { display: block; }
 table.rows tr.abnormal td:first-child { box-shadow: inset 3px 0 var(--bad); }
 table.rows tr.has-error td:first-child { box-shadow: inset 3px 0 var(--bad); }
-table.rows input, table.rows select, table.rows textarea, #doc-dialog input, #doc-dialog select, #doc-dialog textarea { max-width: 100%; padding: 3px 8px; }
+table.rows input, table.rows select, table.rows textarea { max-width: 100%; padding: 3px 8px; }
 table.rows textarea { width: 220px; }
 table.rows details textarea { display: block; margin-top: 4px; }
 table.rows input[aria-invalid=true] { box-shadow: var(--shadow-inset), 0 0 0 1px var(--bad); }
@@ -155,8 +155,52 @@ dialog.confirm.single { width: min(560px, 94vw); }
 .confirm.single table.rows tr.msg td { padding: 12px 0 0; border: 0; font-size: 13px; }
 .confirm.single table.rows tr.msg td > * + * { margin-top: 4px; }
 dialog.ask .buttons, .dialog-buttons { display: flex; gap: 8px; justify-content: flex-end; }
-#doc-dialog { width: min(520px, 94vw); }
-#doc-dialog textarea { width: 100%; min-height: 90px; }
+/* The two ways to add, at the top of My records: equal tiles, an icon, a name and what goes in. */
+.adders { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.adders .adder { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); font-weight: 400; letter-spacing: 0; text-transform: none; text-align: left; }
+.adders .adder svg { flex: none; color: var(--accent-ink); }
+.adders .adder span { display: grid; gap: 1px; min-width: 0; }
+.adders .adder b { font-size: 13px; font-weight: 500; }
+.adders .adder small { overflow: hidden; color: var(--muted); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 520px) { .adders { grid-template-columns: 1fr; } }
+/* Add a document: a head, a scrolling body (drop zone, kind and date, text, body part, what next), a fixed footer. */
+#doc-dialog { width: min(560px, 94vw); max-height: 90vh; padding: 0; }
+#doc-dialog form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: 90vh; }
+.doc-head { position: relative; padding: 22px 28px 6px; }
+.doc-head h2 { margin: 0 40px 4px 0; font-size: 20px; font-weight: 300; letter-spacing: -.01em; text-transform: none; }
+.doc-head p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.doc-close { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--muted); }
+.doc-close:hover { background: var(--raised); color: var(--text); }
+.doc-body { display: grid; gap: 16px; overflow: auto; padding: 14px 28px 6px; }
+#doc-dialog .field { display: block; }
+#doc-dialog .label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: var(--track-tight); }
+#doc-dialog .label i { font-style: normal; text-transform: none; letter-spacing: 0; opacity: .75; }
+#doc-dialog :is(select, input[type=date], input[name=part], textarea) { width: 100%; padding: 9px 12px; border-radius: 12px; font-size: 13.5px; }
+#doc-dialog textarea { min-height: 76px; resize: vertical; line-height: 1.45; }
+.doc-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* The drop zone: a dashed well; it brightens while a file is dragged over it and shows the file's name once chosen. */
+.drop { position: relative; display: grid; justify-items: center; gap: 4px; padding: 20px 16px; border: 1.5px dashed var(--line); border-radius: 16px; background: var(--bg); color: var(--muted); text-align: center; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.drop svg { color: var(--accent-ink); }
+.drop-title { color: var(--text); font-size: 13.5px; } .drop-title u { text-decoration-color: var(--line); text-underline-offset: 3px; }
+.drop-sub { font-size: 11.5px; }
+.drop:hover, .drop.over { border-color: var(--accent-ink); background: var(--accent-soft); }
+.drop.has-file { border-style: solid; border-color: var(--accent-ink); }
+.drop:has(input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+#doc-dialog .options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#doc-dialog .options input { position: absolute; opacity: 0; pointer-events: none; }
+#doc-dialog .options label { cursor: pointer; }
+#doc-dialog .options label > span { display: grid; gap: 3px; height: 100%; padding: 10px 12px; border-radius: 12px; background: var(--bg); box-shadow: var(--shadow-inset); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+#doc-dialog .options b { font-size: 12.5px; font-weight: 500; }
+#doc-dialog .options small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+#doc-dialog .options label:has(:checked) > span { background: var(--raised); box-shadow: var(--shadow-raised), inset 0 0 0 1.5px var(--accent-ink); }
+#doc-dialog .options label:has(:disabled) { cursor: not-allowed; opacity: .5; }
+#doc-dialog .options label:has(:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 12px; }
+#doc-dialog .ai-off { display: block; margin-top: 6px; color: var(--muted); font-size: 11.5px; }
+#doc-dialog .ai-off[hidden] { display: none; }
+#doc-dialog .err:empty { display: none; } #doc-dialog .err { margin: 0; }
+.doc-foot { padding: 14px 28px 18px; border-top: 1px solid var(--line); }
+@media (max-width: 520px) { .doc-row, #doc-dialog .options { grid-template-columns: 1fr; } }
 /* Knowledge added by AI on demand (grow.js): distinct from the seed's "AI-drafted" badge and from "Your data". */
 .grow-controls { margin: 4px 0; } .grow-controls p { margin: 2px 0 0; } .grow-controls input[type=text] { width: min(320px, 100%); margin: 0 6px 4px 0; }
 #details a, .hyps a { color: var(--user); }

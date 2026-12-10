@@ -112,10 +112,23 @@ export function setupRecords(pane, { showTab, docDialog }) {
     return box;
   };
   const danger = (b) => { b.classList.add('danger'); return b; };
-  const toolbar = el('div', null, 'toolbar');
+  // Two ways in, side by side: type records, or add a document (then read it, by hand or with AI).
+  const ADD_ICON = {
+    records: '<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3zM13.5 7.5l3 3"/>',
+    document: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 17v-6M9 14l3-3 3 3"/>',
+  };
+  const adder = (icon, title, sub, action) => {
+    const b = button('', action, 'adder');
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ADD_ICON[icon]}</svg>`;
+    const words = el('span');
+    words.append(el('b', title), el('small', sub));
+    b.append(words);
+    return b;
+  };
+  const toolbar = el('div', null, 'adders');
   toolbar.append(
-    button('Add records', () => openConfirm({ rows: [{ kind: 'result' }], title: 'Add records', intro: 'Type each record (use the buttons to add rows of other kinds). Nothing is saved until you press Save; values outside the range are marked in red.' })),
-    button('Add document', () => addDocument()),
+    adder('records', 'Add records', 'Results, medicines, symptoms, conditions', () => openConfirm({ rows: [{ kind: 'result' }], title: 'Add records', intro: 'Type each record (use the buttons to add rows of other kinds). Nothing is saved until you press Save; values outside the range are marked in red.' })),
+    adder('document', 'Add document', 'A lab report, letter or X-ray: file or text', () => addDocument()),
   );
   const list = el('div', null, 'record-list');
   pane.append(toolbar, list);
@@ -318,7 +331,15 @@ export function setupRecords(pane, { showTab, docDialog }) {
     }
     docDialog.showModal();
   }
-  docDialog.querySelector('.cancel').addEventListener('click', () => docDialog.close());
+  for (const c of docDialog.querySelectorAll('.cancel')) c.addEventListener('click', () => docDialog.close());
+  // The drop zone: a file dropped on it goes into the file field, and the zone shows its name.
+  const drop = docDialog.querySelector('.drop'), dropTitle = drop.querySelector('.drop-title'), dropIdle = dropTitle.innerHTML;
+  const showFile = () => { const f = form.file.files[0]; drop.classList.toggle('has-file', !!f); if (f) dropTitle.textContent = f.name; else dropTitle.innerHTML = dropIdle; };
+  form.file.addEventListener('change', showFile);
+  form.addEventListener('reset', () => setTimeout(showFile));
+  for (const t of ['dragenter', 'dragover']) drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); });
+  for (const t of ['dragleave', 'drop']) drop.addEventListener(t, () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer?.files?.length) { form.file.files = e.dataTransfer.files; showFile(); } });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     error.textContent = '';
