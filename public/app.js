@@ -123,7 +123,7 @@ function setupDemo(demo, demos, { showView, showTab, openConsole, chat }) {
   try { closed = localStorage.getItem(key) === '1'; } catch {}
   if (!closed) intro.show();
   // The starting point: the patient's main symptom, selected.
-  nodeId(demo.start).then((id) => select(id, 'intro')).catch(() => {});
+  nodeId(demo.start).then((id) => select(id, 'start')).catch(() => {});
 }
 
 // Search: top matches from the fulltext index as you type; Enter or a click selects one.

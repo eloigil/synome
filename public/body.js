@@ -74,9 +74,11 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   }
 
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
-  const center = box.getCenter(new THREE.Vector3());
-  const height = box.max.y - box.min.y;
-  camera.position.set(center.x, center.y, center.z + (height / 2) / Math.tan(THREE.MathUtils.degToRad(17.5)) * 1.15);
+  // Start framed from the top of the head to mid-thigh (the upper 62% of the body, where most organs are), with room
+  // around it.
+  const height = (box.max.y - box.min.y) * 0.62;
+  const center = box.getCenter(new THREE.Vector3()).setY(box.max.y - height / 2);
+  camera.position.set(center.x, center.y, center.z + (height / 2) / Math.tan(THREE.MathUtils.degToRad(17.5)) * 1.35);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(center);
   controls.update();
@@ -155,7 +157,8 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     try { ids = (await Promise.all(nodes.map((id) => getJson(`/api/meshes?id=${encodeURIComponent(id)}`)))).flatMap((r) => r.meshes); }
     catch (err) { console.warn(err.message); }
     if (mine !== request) return;
-    paint(ids, source !== 'body');
+    // The demo's first selection and one made while the body loaded keep the starting view.
+    paint(ids, !['body', 'start', 'load'].includes(source));
   }
   // Highlight these meshes; `frame`: also move the camera to them.
   function paint(ids, frame) {
@@ -187,9 +190,9 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     render();
   }
   // A selection the person made hides the date's tint (also when it has no place in the body); the demo's own
-  // selections (the first one on load, the intro's steps) keep it.
+  // selections (the first one on load, 'start', and the intro's steps) keep it.
   let quiet = false;
-  selection.addEventListener('change', ({ detail: { id, source } }) => { quiet = !!id && source !== 'intro'; show(id ? [id] : [], source); });
+  selection.addEventListener('change', ({ detail: { id, source } }) => { quiet = !!id && source !== 'intro' && source !== 'start'; show(id ? [id] : [], source); });
   selection.addEventListener('path', ({ detail: { meshes } }) => { request++; paint(meshes, false); });
 
   // Tint as of the slider's date. A selection replaces it: only the selected parts are lit, and the tint comes back
