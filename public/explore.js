@@ -54,14 +54,30 @@ export function setupExplore(pane, { showTab, openConsole }) {
       if (!hypotheses.length) return hyps.replaceChildren();
       hyps.replaceChildren(el('h3', `Saved hypotheses (${hypotheses.length})`), el('p', 'Saved by the chat. AI-written, not a diagnosis: ideas to discuss with a doctor.', 'muted small'),
         ...hypotheses.map((h) => {
-          const box = el('article', null, 'hyp');
-          const about = el('p', 'About: ', 'small');
-          h.about.forEach((n, i) => about.append(i ? ', ' : '', button(n.name ?? n.key ?? n.id, () => { select(n.id, 'explore'); showTab('graph'); }, 'link')));
-          const del = button('Delete', async () => {
+          // Title, then the text (a long one folded to a few lines, with Read more), what it is about as chips that
+          // open each in the graph, and when it was saved; delete is the icon on the right, like Remove elsewhere.
+          const box = el('article', null, 'hyp'), main = el('div');
+          const text = el('p', h.text, 'hyp-text');
+          main.append(el('h4', h.title), text);
+          if (h.text.length > 320) {
+            text.classList.add('folded');
+            const more = button('Read more', () => { const f = text.classList.toggle('folded'); more.textContent = f ? 'Read more' : 'Show less'; more.setAttribute('aria-expanded', String(!f)); }, 'link more');
+            more.setAttribute('aria-expanded', 'false');
+            main.append(more);
+          }
+          if (h.about.length) {
+            const about = el('ul', null, 'about');
+            about.setAttribute('aria-label', 'About');
+            for (const n of h.about) { const li = el('li'); li.append(button(n.name ?? n.key ?? n.id, () => { select(n.id, 'explore'); showTab('graph'); }, 'about-chip')); about.append(li); }
+            main.append(about);
+          }
+          main.append(el('p', `Saved by the chat on ${h.createdAt.slice(0, 10)}, as of ${h.asOf} · AI-written, not a diagnosis`, 'meta'));
+          const side = el('div', null, 'row-actions');
+          side.append(iconButton('remove', 'Delete this hypothesis', async () => {
             if (!(await ask('Delete this hypothesis?', [h.title]))) return;
-            try { await getJson(`/api/hypotheses/${encodeURIComponent(h.id)}`, { method: 'DELETE' }); loadHypotheses(); } catch (err) { box.append(el('p', err.message, 'err')); }
-          });
-          box.append(el('h4', h.title), el('p', h.text), about, el('p', `Saved by the chat on ${h.createdAt.slice(0, 10)} (as of ${h.asOf}) · AI-written, not a diagnosis`, 'muted small'), del);
+            try { await getJson(`/api/hypotheses/${encodeURIComponent(h.id)}`, { method: 'DELETE' }); loadHypotheses(); } catch (err) { main.append(el('p', err.message, 'err')); }
+          }));
+          box.append(main, side);
           return box;
         }));
     } catch (err) { hyps.replaceChildren(el('p', err.message, 'err small')); }

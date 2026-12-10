@@ -1,6 +1,15 @@
 .hyps { padding: 4px 24px 16px; }
 .hyps h3 { margin: 10px 0 4px; }
-.hyp { padding: 6px 0; } .hyp h4 { margin: 0; font-size: 14px; } .hyp p { margin: 2px 0; }
+.hyp { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; align-items: start; padding: 14px 0; border-top: 1px solid var(--line); }
+.hyps > p + .hyp { border-top: 0; }
+.hyp h4 { margin: 0 0 6px; font-size: 15px; font-weight: 600; line-height: 1.35; text-wrap: balance; max-width: 68ch; }
+.hyp .hyp-text { margin: 0; max-width: 68ch; color: var(--text); font-size: 13px; line-height: 1.6; text-wrap: pretty; }
+.hyp .hyp-text.folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.hyp .more { margin-top: 4px; color: var(--accent-ink); font-size: 12px; text-decoration: none; }
+.hyp .about { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.hyp .about-chip { padding: 3px 10px; border-radius: var(--pill); background: var(--raised); box-shadow: none; color: var(--text); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.hyp .about-chip:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.hyp .meta { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
 #graph-pane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(0, var(--details-h, 42%)); min-height: 0; }
 /* The graph runs to the window's right edge (past main's padding), so a wide web is not cut short of it. */
 #graph { margin-right: -32px; }
