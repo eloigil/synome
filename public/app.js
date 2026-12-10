@@ -313,7 +313,6 @@ try {
   const { profile, demo, demos } = await api('/api/profile');
   const me = profile ?? await askProfile(demos);
   $('who').textContent = `${me.sex}, born ${me.birthDate}`;
-  $('note').hidden = me.sex !== 'female';
   showGraph($('graph'), $('legend'), $('details'));
   // "/" jumps to the search box from anywhere outside a text field.
   // Light / dark: flips the theme set in index.html and remembers it.
