@@ -2,7 +2,7 @@ body { display: grid; grid-template-rows: auto 1fr auto; }
 /* The page header sits on the same two columns as the panes below: the name and views over the body, the search
    (starting where the right pane's tabs do), the query console and Settings over the right pane. */
 body > header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 24px; align-items: center; padding: 20px 32px 8px; }
-body > header > :is(#demo-banner, #flash) { grid-column: 1 / -1; }
+body > header > #demo-banner { grid-column: 1 / -1; }
 .brand { display: flex; align-items: center; gap: 20px; }
 .tools { display: flex; align-items: center; gap: 8px; padding-left: 24px; }
 .tools #settings-open { margin-left: auto; }
@@ -110,7 +110,9 @@ body > header h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing:
 #search-results .result-type { color: var(--muted); font-size: 13px; }
 #search-results .empty { padding: 12px 14px; color: var(--muted); cursor: default; }
 #search-results .empty:hover { background: none; }
-#flash { flex-basis: 100%; margin: 0; justify-self: start; width: fit-content; padding: 4px 14px; border-radius: var(--pill); background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); font-size: 12px; }
+/* Notices float over the page, centred near the top, so nothing moves when one appears or goes. */
+#flash { position: fixed; z-index: 30; top: 64px; left: 0; right: 0; width: fit-content; max-width: calc(100vw - 32px); margin: 0 auto; padding: 8px 16px; border-radius: var(--pill); background: var(--raised); box-shadow: var(--shadow-pop); color: var(--text); font-size: 12px; pointer-events: none; }
+#flash[hidden] { display: none; }
 /* The demo strip: outside the app's own look on purpose, a thin dark band across the very top (past the header's
    padding) with small light text and plain text-and-icon actions on the right. Same in both themes. */
 #demo-banner { --strip: #26282d; --strip-text: #a9adb5; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: -20px -32px 10px; padding: 5px 32px; background: var(--strip); color: var(--strip-text); font-size: 11px; letter-spacing: .01em; }
@@ -126,14 +128,16 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:
 /* The pane tabs, then (while knowledge is added in the background) a small spinner that opens its progress, and
    afterwards "✓ N added", which opens the result. */
 .tabs-row { display: flex; align-items: center; gap: 6px; }
-#bg-task { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 4px; padding: 4px 10px 4px 8px; border-radius: var(--pill); background: none; box-shadow: none; color: var(--muted); font-size: 11px; letter-spacing: var(--track-tight); animation: fade-in var(--dur-fast) var(--ease); }
+/* Set apart from the tabs beside it: sentence case, no tracking, the amber of its spinner. */
+#bg-task { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 4px; padding: 4px 10px 4px 8px; border-radius: var(--pill); background: none; box-shadow: none; color: var(--accent-ink); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; animation: fade-in var(--dur-fast) var(--ease); }
 #bg-task[hidden] { display: none; }
-#bg-task:hover { background: var(--raised); color: var(--text); box-shadow: none; }
+#bg-task:hover { background: var(--accent-soft); color: var(--accent-ink); box-shadow: none; }
 #bg-task .bg-spin { width: 12px; height: 12px; border-width: 1.5px; }
 #bg-task .bg-done { display: none; color: var(--raises); }
 #bg-task[data-state=done] .bg-spin { display: none; }
 #bg-task[data-state=done] .bg-done { display: block; }
-#bg-task[data-state=done] { color: var(--text); }
+#bg-task[data-state=done] { color: var(--raises); }
+#bg-task[data-state=done]:hover { background: var(--ok-soft); color: var(--raises); }
 /* The tab labels start where the panes' content does (24px in; the buttons have 10px of their own). */
 .tabs { display: flex; gap: 8px; padding: 6px 0 10px; margin-left: 14px; }
 /* underlined tabs; the underline is drawn inside the rounded corners so the hover lift has no sharp edge */
