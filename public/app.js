@@ -1,7 +1,7 @@
 // Page wiring: first-run profile form, then the 3D body, the graph pane, search and the query console.
 import { select, explore } from './selection.js';
 import { showBody } from './body.js';
-import { showGraph } from './graph.js';
+import { showGraph, typeIcon } from './graph.js';
 import { setupConsole, EXAMPLES } from './console.js';
 import { setupRecords } from './records.js';
 import { setupExplore } from './explore.js';
@@ -131,18 +131,22 @@ function setupSearch(input, list) {
   let results = [], active = -1, timer = 0, request = 0;
   const show = () => {
     list.replaceChildren(...results.map((r, i) => {
-      const li = el('li', r.name + ' ');
+      // Its type's icon, the name, then the type ("Calcium · Molecule"), and AI-added at the end when it is.
+      const li = el('li'), well = el('span', null, 'type-ico'), text = el('span', null, 'result-text');
       li.id = `search-${i}`;
       li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', String(i === active));
-      li.append(el('span', r.labels.join(', '), 'muted'));
-      if (r.ai) li.append(' ', el('span', 'AI-added', 'ai-added'));
+      const ico = r.labels.map((l) => typeIcon(l)).find(Boolean);
+      if (ico) well.append(ico);
+      text.append(el('span', r.name, 'result-name'), el('span', ` · ${r.labels.join(', ')}`, 'result-type'));
+      li.append(well, text);
+      if (r.ai) li.append(el('span', 'AI-added', 'ai-added'));
       li.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the box
       li.addEventListener('click', () => pick(i));
       return li;
     }));
     list.hidden = !results.length && !input.value.trim();
-    if (!results.length && input.value.trim()) list.replaceChildren(el('li', 'No matches', 'muted'));
+    if (!results.length && input.value.trim()) list.replaceChildren(el('li', `Nothing named “${input.value.trim()}” in the graph`, 'empty'));
     input.setAttribute('aria-expanded', String(!list.hidden));
     if (active >= 0) input.setAttribute('aria-activedescendant', `search-${active}`); else input.removeAttribute('aria-activedescendant');
   };
@@ -377,8 +381,17 @@ try {
   const { profile, demo, demos } = await api('/api/profile');
   const me = profile ?? await askProfile(demos);
   showGraph($('graph'), $('legend'), $('details'));
-  // "/" jumps to the search box from anywhere outside a text field.
-addEventListener('keydown', (e) => { if (e.key === '/' && !e.target.closest?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); $('search').focus(); } });
+  // Cmd+K (Ctrl+K off a Mac) jumps to the search box from anywhere, with what is in it selected; the hint in the box
+  // shows the right key for this computer.
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  document.querySelector('.search-key').textContent = mac ? '⌘K' : 'Ctrl K';
+  $('search').title = `Search (${mac ? '⌘K' : 'Ctrl+K'})`;
+  addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() !== 'k' || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || $('search').disabled) return;
+    e.preventDefault();
+    $('search').focus();
+    $('search').select();
+  });
   const showTab = setupTabs();
   setupRecords($('records-pane'), { showTab, docDialog: $('doc-dialog') });
   setupTime(me.birthDate);

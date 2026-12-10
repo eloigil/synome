@@ -25,16 +25,23 @@
 <body>
 <header>
   <div id="demo-banner" role="note" hidden></div>
-  <h1>Synome</h1>
-  <div class="views" role="tablist" aria-label="View">
-    <button type="button" role="tab" id="view-body" aria-controls="body-view" aria-selected="true">Body</button>
-    <button type="button" role="tab" id="view-dash" aria-controls="dashboards" aria-selected="false">Dashboards</button>
+  <div class="brand">
+    <h1>Synome</h1>
+    <div class="views" role="tablist" aria-label="View">
+      <button type="button" role="tab" id="view-body" aria-controls="body-view" aria-selected="true">Body</button>
+      <button type="button" role="tab" id="view-dash" aria-controls="dashboards" aria-selected="false">Dashboards</button>
+    </div>
   </div>
-  <button id="settings-open" class="icon" type="button" hidden aria-label="Settings" title="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2.5h-.4a1.8 1.8 0 0 0-1.8 1.8v.2a1.8 1.8 0 0 1-.9 1.5l-.4.2a1.8 1.8 0 0 1-1.8 0l-.1-.1a1.8 1.8 0 0 0-2.4.7l-.2.3a1.8 1.8 0 0 0 .6 2.4l.2.1a1.8 1.8 0 0 1 .9 1.6v.5a1.8 1.8 0 0 1-.9 1.5l-.2.1a1.8 1.8 0 0 0-.6 2.4l.2.4a1.8 1.8 0 0 0 2.4.6l.1-.1a1.8 1.8 0 0 1 1.8 0l.4.3a1.8 1.8 0 0 1 .9 1.5v.2a1.8 1.8 0 0 0 1.8 1.8h.4a1.8 1.8 0 0 0 1.8-1.8v-.2a1.8 1.8 0 0 1 .9-1.5l.4-.3a1.8 1.8 0 0 1 1.8 0l.1.1a1.8 1.8 0 0 0 2.4-.6l.2-.4a1.8 1.8 0 0 0-.6-2.4l-.2-.1a1.8 1.8 0 0 1-.9-1.5v-.5a1.8 1.8 0 0 1 .9-1.6l.2-.1a1.8 1.8 0 0 0 .6-2.4l-.2-.3a1.8 1.8 0 0 0-2.4-.7l-.1.1a1.8 1.8 0 0 1-1.8 0l-.4-.2a1.8 1.8 0 0 1-.9-1.5v-.2a1.8 1.8 0 0 0-1.8-1.8z"/><circle cx="12" cy="12" r="2.8"/></svg></button>
-  <div class="search">
-    <input id="search" type="search" placeholder="Search, e.g. stomach, ALT, omeprazole" aria-keyshortcuts="/" title="Press / to search" aria-label="Search the graph by name" autocomplete="off"
-      role="combobox" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list" maxlength="200" disabled>
-    <ul id="search-results" role="listbox" hidden></ul>
+  <div class="tools">
+    <div class="search">
+      <svg class="search-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="search" type="search" placeholder="Search, e.g. stomach, ALT, omeprazole" aria-keyshortcuts="Meta+K Control+K" aria-label="Search the graph by name" autocomplete="off"
+        role="combobox" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list" maxlength="200" disabled>
+      <kbd class="search-key" aria-hidden="true">Ctrl K</kbd>
+      <ul id="search-results" role="listbox" hidden></ul>
+    </div>
+    <button id="open-console" class="icon" type="button" hidden aria-label="Query console" data-tip="Query console"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7l5 5-5 5M12 18h7"/></svg></button>
+    <button id="settings-open" class="icon" type="button" hidden aria-label="Settings" data-tip="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2.5h-.4a1.8 1.8 0 0 0-1.8 1.8v.2a1.8 1.8 0 0 1-.9 1.5l-.4.2a1.8 1.8 0 0 1-1.8 0l-.1-.1a1.8 1.8 0 0 0-2.4.7l-.2.3a1.8 1.8 0 0 0 .6 2.4l.2.1a1.8 1.8 0 0 1 .9 1.6v.5a1.8 1.8 0 0 1-.9 1.5l-.2.1a1.8 1.8 0 0 0-.6 2.4l.2.4a1.8 1.8 0 0 0 2.4.6l.1-.1a1.8 1.8 0 0 1 1.8 0l.4.3a1.8 1.8 0 0 1 .9 1.5v.2a1.8 1.8 0 0 0 1.8 1.8h.4a1.8 1.8 0 0 0 1.8-1.8v-.2a1.8 1.8 0 0 1 .9-1.5l.4-.3a1.8 1.8 0 0 1 1.8 0l.1.1a1.8 1.8 0 0 0 2.4-.6l.2-.4a1.8 1.8 0 0 0-.6-2.4l-.2-.1a1.8 1.8 0 0 1-.9-1.5v-.5a1.8 1.8 0 0 1 .9-1.6l.2-.1a1.8 1.8 0 0 0 .6-2.4l-.2-.3a1.8 1.8 0 0 0-2.4-.7l-.1.1a1.8 1.8 0 0 1-1.8 0l-.4-.2a1.8 1.8 0 0 1-.9-1.5v-.2a1.8 1.8 0 0 0-1.8-1.8z"/><circle cx="12" cy="12" r="2.8"/></svg></button>
   </div>
   <p id="flash" role="status" aria-live="polite" hidden></p>
 </header>
@@ -58,7 +65,6 @@
 <section id="dashboards" role="tabpanel" aria-labelledby="view-dash" hidden></section>
 <aside id="chat-pane" aria-label="Chat"></aside>
 <div id="bar">
-  <button id="open-console" type="button" class="link" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M4 6l6 6-6 6M12 19h8"/></svg> Query console</button>
   <div class="time" id="time" role="group" aria-label="Date shown" hidden>
     <button id="asof-prev" type="button" class="link" aria-label="Previous recorded date">‹</button>
     <div id="asof-view"><ol id="asof-stops"></ol></div>

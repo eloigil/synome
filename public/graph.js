@@ -89,6 +89,13 @@ const ICONS = {
   Taking: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 const ICON_ATTRS = { fill: 'none', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
+// A node type's line icon in its colour, for lists outside the graph (the search); null for a type without one.
+export function typeIcon(label, size = 16) {
+  if (!Object.hasOwn(ICONS, label)) return null;
+  const ico = svg('svg', { ...ICON_ATTRS, viewBox: '0 0 24 24', width: size, height: size, stroke: labelColor(label), class: 'ico' });
+  ico.innerHTML = ICONS[label];
+  return ico;
+}
 const CW = 8.4; // px per letter of the 11px tracked uppercase text
 const pw = (s, k = 1) => s.length * CW * k + 40;
 function pillDefs(defs, id) {
