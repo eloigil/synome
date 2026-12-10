@@ -195,6 +195,8 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   selection.addEventListener('change', ({ detail: { id, source } }) => { quiet = !!id && source !== 'intro' && source !== 'start'; show(id ? [id] : [], source); });
   selection.addEventListener('path', ({ detail: { meshes } }) => { request++; paint(meshes, false); });
 
+  let tintOpen = false; // the tint card: folded to its head unless opened (remembered)
+  try { tintOpen = localStorage.getItem('tint-open') === '1'; } catch {}
   // Tint as of the slider's date. A selection replaces it: only the selected parts are lit, and the tint comes back
   // when the selection is cleared.
   function applyTint() {
@@ -217,39 +219,60 @@ export async function showBody(container, systemsList, base = '/models/male/', t
       tintOverlays.push(o);
     }
     if (tintBox) {
-      // Each reason is a link to its item in the graph; items with no place in the body are named separately, not as
-      // if they were tinted.
-      const links = (list) => list.flatMap((t) => t.reasons.map((reason) => {
-        const b = el('button', reason, 'link');
-        b.type = 'button';
-        b.title = 'Show in the graph';
-        b.addEventListener('click', () => { select(t.id, 'tint'); document.getElementById('tab-graph')?.click(); });
-        return b;
-      })).flatMap((b, i) => (i ? [', ', b] : [b]));
-      const shown = links(items.filter((t) => t.meshes.some((id) => meshes.has(id))));
-      const nowhere = links(items.filter((t) => !t.meshes.some((id) => meshes.has(id))));
+      // A head (the date, and an X that clears it), then what is tinted and what has no place in the body, each a chip
+      // that opens its item in the graph (one chip per name), then what the tint means.
+      const chips = (list) => {
+        const seen = new Set(), box = el('div', null, 'chips');
+        for (const t of list) for (const reason of t.reasons) {
+          if (seen.has(reason)) continue;
+          seen.add(reason);
+          const b = el('button', reason, 'tint-chip');
+          b.type = 'button';
+          b.title = 'Show in the graph';
+          b.addEventListener('click', () => { select(t.id, 'tint'); document.getElementById('tab-graph')?.click(); });
+          box.append(b);
+        }
+        return box;
+      };
+      const placed = items.filter((t) => t.meshes.some((id) => meshes.has(id))), nowhere = items.filter((t) => !t.meshes.some((id) => meshes.has(id)));
       tintBox.hidden = asOf.none || (!items.length && asOf.date === today());
       tintBox.classList.toggle('off', !on);
-      const parts = [];
-      if (shown.length) { const b = el('b'); b.append(...shown); parts.push(el('span', null, 'swatch'), ` As of ${asOf.state?.date}, ${on ? 'tinted: parts' : 'parts'} linked to `, b); }
-      else parts.push(`As of ${asOf.state?.date}: nothing to tint.`);
-      if (nowhere.length) { const d = el('div', 'No body location: '); d.append(...nowhere); parts.push(d); }
-      if (on) parts.push(el('div', 'Linked through the graph: a result outside its range, an active symptom or condition, or a finding. Not a diagnosis.', 'muted'));
+      // Folded by default to its head (the date and how many items), so it covers little of the body; the head opens it.
+      // Open or folded is remembered in this browser.
+      const head = el('div', null, 'tint-head'), x = el('button', null, 'clear'), fold = el('button', null, 'fold');
+      fold.type = 'button';
+      fold.setAttribute('aria-expanded', String(tintOpen));
+      fold.addEventListener('click', () => {
+        tintOpen = !tintOpen;
+        try { localStorage.setItem('tint-open', tintOpen ? '1' : '0'); } catch {}
+        tintBox.classList.toggle('open', tintOpen);
+        fold.setAttribute('aria-expanded', String(tintOpen));
+      });
+      x.type = 'button';
+      x.title = 'Clear the date';
+      x.setAttribute('aria-label', 'Clear the date: nothing is tinted');
+      x.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+      x.addEventListener('click', clearAsOf);
+      const count = new Set(items.flatMap((t) => t.reasons)).size;
+      fold.append(el('span', null, 'swatch'), el('span', `${on && placed.length ? 'Tinted' : 'Shown'} as of ${asOf.state?.date}`), el('span', count ? ` · ${count} item${count === 1 ? '' : 's'}` : '', 'tint-count'));
+      fold.insertAdjacentHTML('beforeend', '<svg class="chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>');
+      head.append(fold, x);
+      tintBox.classList.toggle('open', tintOpen);
+      const parts = [head], more = el('div', null, 'tint-body');
+      const section = (title, list) => { const s = el('section'); s.append(el('h4', `${title} (${list.length})`), chips(list)); more.append(s); };
+      if (placed.length) section('In the body', placed);
+      else more.append(el('p', 'Nothing to tint on this date.', 'tint-note'));
+      if (nowhere.length) section('No body location', nowhere);
+      if (on) more.append(el('p', 'Linked through the graph: a result outside its range, an active symptom or condition, or a finding. Not a diagnosis.', 'tint-note'));
       else {
         const back = el('button', 'Clear the selection', 'link');
         back.type = 'button';
         back.addEventListener('click', () => select(null, 'tint'));
-        const d = el('div', 'The tint is hidden while something is selected. ', 'muted');
-        d.append(back, ' to show it again.');
-        parts.push(d);
+        const d = el('p', 'Hidden while something is selected. ', 'tint-note');
+        d.append(back, ' to show it.');
+        more.append(d);
       }
-      // An X clears the date: no date chosen, nothing tinted, until a date is picked on the timeline again.
-      const x = el('button', '×', 'chip clear');
-      x.type = 'button';
-      x.title = 'Clear the date';
-      x.setAttribute('aria-label', 'Clear the date: nothing is tinted');
-      x.addEventListener('click', clearAsOf);
-      parts.unshift(x);
+      parts.push(more);
       tintBox.replaceChildren(...parts);
     }
     render();

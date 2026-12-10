@@ -18,15 +18,32 @@
 #systems input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 #status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 11px; letter-spacing: var(--track); text-transform: uppercase; pointer-events: none; }
-#tint { position: absolute; left: 14px; bottom: 12px; max-width: min(270px, 60%); padding: 10px 14px; line-height: 1.45; background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow-raised); font-size: 11px; color: var(--muted); }
-#tint b { color: var(--accent-ink); font-weight: 500; }
-#tint .swatch { background: var(--tint); }
-#tint .clear { float: right; margin: -4px -8px 2px 8px; padding: 2px 8px 4px; font-size: 14px; line-height: 1; letter-spacing: 0; }
-#tint button.link { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
-#tint button.link:hover { text-decoration-color: currentColor; }
+/* The date's tint, bottom left of the body: a head (dot, date, clear), then chips for what is tinted and what has no
+   place in the body (each opens its item), then a short note. Quiet: no underlines, one accent (the tint dot). */
+#tint { position: absolute; left: 14px; bottom: 12px; display: grid; gap: 10px; width: min(300px, 60%); transition: padding var(--dur-fast) var(--ease); padding: 12px 12px 12px 14px; background: var(--panel); border-radius: 16px; box-shadow: var(--shadow-raised); font-size: 12px; color: var(--muted); }
+#tint[hidden] { display: none; }
+#tint .tint-head { display: flex; align-items: center; gap: 4px; }
+/* Folded: just the head. The head is the button that opens it; the chevron turns. */
+#tint:not(.open) { gap: 0; padding-top: 8px; padding-bottom: 8px; }
+#tint:not(.open) .tint-body { display: none; }
+#tint .tint-body { display: grid; gap: 10px; }
+#tint .fold { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 2px 0; background: none; box-shadow: none; color: var(--text); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; text-align: left; }
+#tint .tint-count { color: var(--muted); font-weight: 400; }
+#tint .chev { margin-left: 2px; color: var(--muted); transform: rotate(180deg); transition: transform var(--dur-fast) var(--ease); }
+#tint.open .chev { transform: none; }
+#tint .swatch { flex: none; background: var(--tint); }
+#tint .clear { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin: -4px -4px -4px 0; padding: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--muted); }
+#tint .clear:hover { background: var(--raised); box-shadow: var(--shadow-raised); color: var(--text); }
+#tint section { display: grid; gap: 6px; }
+#tint h4 { margin: 0; color: var(--muted); font-size: 10px; font-weight: 500; text-transform: uppercase; letter-spacing: var(--track-tight); }
+#tint .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+#tint .tint-chip { max-width: 100%; padding: 3px 9px; border-radius: var(--pill); background: var(--bg); box-shadow: none; color: var(--text); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+#tint .tint-chip:hover { background: var(--accent-soft); color: var(--accent-ink); }
+#tint .tint-note { margin: 0; font-size: 11px; line-height: 1.45; }
+#tint button.link { color: var(--text); text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
 #tint.off .swatch { background: none; box-shadow: inset 0 0 0 1px var(--muted); }
 /* Phones: the legend keeps its first line only, so it does not cover the body. */
-@media (max-width: 720px) { #tint { max-width: none; right: 14px; } #tint div { display: none; } }
+@media (max-width: 720px) { #tint { width: auto; right: 14px; } #tint .tint-note { display: none; } }
 #systems.open .list { animation: arrive var(--dur-fast) var(--ease); transform-origin: top left; }
 #status { animation: waiting 1.6s ease-in-out infinite; }
 #view canvas { cursor: grab; } #view canvas:active { cursor: grabbing; }
