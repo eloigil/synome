@@ -10,6 +10,8 @@ Built for the Relate by Neo4j hackathon. Everything runs on your machine in one 
 
 People with a long-running health problem collect years of lab reports, prescriptions and notes in several languages, and nobody connects them. Synome holds a graph of the body (3D anatomy, body systems, processes, molecules, about 140 lab markers with normal ranges by sex and age, conditions, symptoms, medicines) and attaches the person's own dated records to it.
 
+The relationships that matter are the signed causal ones (`RAISES` / `LOWERS` between medicines, processes, molecules, conditions and symptoms), the ones that say what a lab marker measures and where things sit in the body, and the ones that tie each dated record to the knowledge it is about.
+
 What you can do:
 
 - **Body, graph and chat, linked:** a 3D body, the graph around what you selected, and a chat that opens over them. Selecting a marker, organ, document or symptom in one focuses the others, and the body tints the parts linked to your abnormal results.
@@ -27,15 +29,15 @@ All four screenshots show the synthetic demo patients (note the "Demo patient ·
 
 ## How it uses Relate
 
-**Mode: embedded.** Synome uses `@relate/relate` 1.5.0 in-process (`Database.open(file).connect()`). Each person has **one `.rl` file** (`data/synome.rl`), opened by **one writer process**, the app's server. There is no database server, no account and no network hop.
+- **Mode: single file.** Synome uses `@relate/relate` 1.5.0 in-process (`Database.open(file).connect()`). Each person's graph is **one `.rl` file**, opened by **one writer process**, the app's server. There is no database server, no account and no network hop.
+- **Why this mode:**
+  - Health data is private: one local file the person owns, which they can copy, back up or delete like any other file.
+  - It must persist: the value is in years of dated records, so in memory would not do. One file rather than a directory keeps copies simple: a backup is a checkpoint and a file copy, and a demo patient is a copy of a committed file.
+  - The questions are about connected context: "what links my low ferritin to my tiredness?" is a multi-hop path question, and the answer must combine body knowledge with the person's dated records in one query.
+  - The causal links carry a sign (RAISES = +1, LOWERS = -1). A path's effect is the product of its signs, which Cypher computes with `reduce` over a quantified path pattern.
+- **What the graph models:** the human body (3D anatomy, systems, processes, molecules, lab markers with normal ranges, conditions, symptoms, medicines) and one person's dated records attached to it. Labels and relationships are below.
 
-**Why an embedded graph fits:**
-
-- Health data is private: a single local file the person owns, that never needs a server.
-- The questions are about connected context: "what links my low ferritin to my tiredness?" is a multi-hop path question, and the answer must combine body knowledge with the person's dated records in one query.
-- The causal links carry a sign (RAISES = +1, LOWERS = -1). A path's effect is the product of its signs, which Cypher computes with `reduce` over a quantified path pattern.
-
-### What the graph models
+### Labels and relationships
 
 | Layer | Labels (male demo store counts) | Source |
 |---|---|---|
@@ -129,6 +131,12 @@ npm run build:demo     # rebuild both demo stores from demo/patients.js (no key,
 
 **Rebuilding the 3D assets** is not needed to run. The scripts are in `tools/` (Blender for the `.py` ones): `female_glb_export.py`, `build-female.mjs`, `female_reskin.py` and `female_hair.py` build the female body, `male_tuck.py` moves the male inner parts under the skin, `underwear.py` makes the underwear of both. They need source downloads that are not in the repo; the `ATTRIBUTION.md` next to each model says which. `tools/make-demo-docs.mjs` regenerates the demo documents (macOS only: it uses `sips`).
 
+## Where the data lives
+
+- **Persistent stores in this repo:** [`demo/male/synome.rl`](demo/male/synome.rl) and [`demo/female/synome.rl`](demo/female/synome.rl), each with its documents in `files/`. They are synthetic, committed, and built by `npm run build:demo` from `demo/patients.js`. To inspect one, run `npm run demo:male` and press **Query console**. The app never writes to them: it runs on a copy in `data/demo/<patient>-<n>/`.
+- **Your own store:** `data/synome.rl`; uploaded files in `data/files/` (named by their hash, mode 600). Backups made before a profile change sit next to the store (`synome.rl.backup-….rl`, newest 3 kept). `data/` is gitignored and never committed.
+- **Network:** the server listens on `127.0.0.1` only and answers only to `localhost` / `127.0.0.1` host names. Nothing is sent anywhere unless you use an AI feature (see below). There are no accounts and no encryption at rest beyond file permissions.
+
 ## AI features and the API key
 
 - **Provider:** Anthropic, the Claude API through the official `@anthropic-ai/sdk`.
@@ -145,21 +153,13 @@ npm run build:demo     # rebuild both demo stores from demo/patients.js (no key,
 
 **Web search** is on by default when knowledge is added, so added items carry their sources; each run has its own off switch.
 
-## Where the data lives and what leaves the machine
-
-- **Your own store:** `data/synome.rl`; uploaded files in `data/files/` (named by their hash, mode 600). Backups made before a profile change sit next to the store (`synome.rl.backup-….rl`, newest 3 kept). `data/` is gitignored and never committed.
-- **Demo stores:** `demo/male/` and `demo/female/` (`synome.rl` + `files/`), committed, synthetic, built by `npm run build:demo` from `demo/patients.js`. The app never writes to them: it runs on a copy in `data/demo/<patient>-<n>/`.
-- **Network:** the server listens on `127.0.0.1` only and answers only to `localhost` / `127.0.0.1` host names. Nothing is sent anywhere unless you use an AI feature.
-
-What is sent to Anthropic, and when:
+### What is sent to Anthropic, and when
 
 - **Chat:** your messages, today's date, the as-of date, what you selected, and whatever the assistant reads with its tools to answer: graph nodes, your records (values, dates, notes, document names and text) and normal ranges for your sex and age. Its read-only query tool can read anything in the store, your profile included. Chats are not saved.
 - **Read with AI** (after you consent for that document): the document's content (the file and any pasted text), your sex and your age on the document's date (not your birth date), the document's date and kind, the body part it shows with the names of nearby body parts, and the catalogue of knowledge names (markers, medicines, symptoms, conditions). No records.
 - **X-ray observation** (only after you confirm "Send this image" in the chat): the image, the linked radiologist's report text, and the document's name, date and body part.
 - **Growing the graph:** the topic, a fixed description of what triggered it, the interest you typed for Expand (optional), the unit as written when a test is added from a document row, the body's sex, the names and ids of related knowledge nodes and the catalogue of knowledge names; a range lookup also sends your age. Never a record, value, note or document.
 - **Web searches** run through Anthropic's server-side web search tool.
-
-There are no accounts and no encryption at rest beyond file permissions.
 
 ## Demo patients
 
