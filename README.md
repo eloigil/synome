@@ -8,6 +8,8 @@ Built for the Relate by Neo4j hackathon. Everything runs on your machine in one 
 
 ## Use case
 
+**Why I built it.** I have had digestive problems for all of my adult life. Years of tests ruled out many intolerances and infections, until a biopsy found *Helicobacter pylori*. That was not the whole answer: I also have bile acid malabsorption, from one or more causes that are still not clear. With my gastroenterologist we have since found a small gallbladder problem and begun to suspect mild coeliac disease. Along the way I collected a lot of data and a lot of names, without understanding what relates to what, and no appointment is long enough to reason much beyond the latest result. Synome is the tool I wanted: all of it in one place, connected. I think it can help many people in a similar situation. (The demo patients are invented; none of my own records are in this repo.)
+
 People with a long-running health problem collect years of lab reports, prescriptions and notes in several languages, and nobody connects them. Synome holds a graph of the body (3D anatomy, body systems, processes, molecules, about 140 lab markers with normal ranges by sex and age, conditions, symptoms, medicines) and attaches the person's own dated records to it.
 
 The relationships that matter are the signed causal ones (`RAISES` / `LOWERS` between medicines, processes, molecules, conditions and symptoms), the ones that say what a lab marker measures and where things sit in the body, and the ones that tie each dated record to the knowledge it is about.
