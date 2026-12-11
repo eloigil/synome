@@ -46,7 +46,7 @@ export function openConfirm({ rows = [], documentId = null, title = 'Check befor
   const body = el('div', null, 'confirm-body');
   const head = el('div', null, 'confirm-head');
   head.append(el('h2', title), el('p', intro ?? (single ? 'Nothing changes until you press Save.' : null) ?? 'Check every row. Nothing is saved until you press Save; only ticked rows are saved. Values outside the range are marked in red.', 'muted'));
-  const adders = el('div', null, 'adders');
+  const adders = el('div', null, 'row-adders'); // not "adders": that is the pair of tiles on My records
   for (const [kind, k] of Object.entries(KINDS)) {
     const b = el('button', k.add, 'chip');
     b.type = 'button';

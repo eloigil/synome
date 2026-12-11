@@ -115,10 +115,13 @@ table.list td.actions { width: 1%; padding: 6px 4px; text-align: right; }
 .status.low, .status.high { background: var(--bad-soft); color: var(--bad); }
 .status.normal { background: var(--ok-soft); color: var(--raises); }
 .status.unknown { color: var(--muted); }
-dialog.confirm { width: min(1240px, 97vw); max-height: 92vh; padding: 0; }
+/* A fixed height: checking a row adds and removes lines under it, and the dialog must not jump with them; the rows
+   scroll inside. (Editing one record, .single, is a short form and sizes to its content.) */
+dialog.confirm { width: min(1240px, 97vw); height: min(640px, 92vh); max-height: 92vh; padding: 0; }
+dialog.confirm.single { height: auto; }
 dialog.confirm[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .confirm-head { padding: 14px 18px 0; } .confirm-head h2 { margin: 0; font-size: 17px; } .confirm-head p { margin: 4px 0 0; }
-.adders { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 18px; }
+.row-adders { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 18px 6px; }
 .confirm-body { overflow: auto; padding: 0 18px; min-height: 120px; }
 .confirm-body h3 { margin: 10px 0 4px; font-size: 14px; }
 .confirm-foot { display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 12px 18px; }
@@ -126,8 +129,12 @@ dialog.confirm[open] { display: grid; grid-template-rows: auto auto minmax(0, 1f
 table.rows { border-collapse: collapse; width: 100%; font-size: 13px; }
 table.rows th { text-align: left; color: var(--muted); font-size: 11px; padding: 2px 4px; white-space: nowrap; }
 table.rows td { padding: 3px 4px; vertical-align: top; }
-table.rows tr.msg td { padding: 0 4px 8px 28px; font-size: 12px; border-bottom: 1px solid var(--line); }
-table.rows tr.msg td > * { display: block; }
+table.rows tr.msg td { padding: 2px 4px 10px 28px; font-size: 12px; line-height: 1.5; border-bottom: 1px solid var(--line); }
+table.rows tr.msg td > * { display: block; max-width: 86ch; }
+table.rows tr.msg td > * + * { margin-top: 2px; }
+/* a row's verdict fades in under it */
+table.rows tr.msg:not([hidden]) td { animation: fade-in var(--dur-fast) var(--ease); }
+table.rows tr.msg .grow-controls { margin-top: 8px; }
 table.rows tr.abnormal td:first-child { box-shadow: inset 3px 0 var(--bad); }
 table.rows tr.has-error td:first-child { box-shadow: inset 3px 0 var(--bad); }
 table.rows input, table.rows select, table.rows textarea { max-width: 100%; padding: 3px 8px; }
@@ -139,7 +146,7 @@ table.rows input[aria-invalid=true] { box-shadow: var(--shadow-inset), 0 0 0 1px
 /* editing one saved record: the same row laid out as a form, each cell labelled by its column name */
 dialog.confirm.single { width: min(560px, 94vw); }
 .confirm.single .confirm-head { padding: 22px 26px 0; } .confirm.single .confirm-body { padding: 14px 26px 4px; min-height: 0; } .confirm.single .confirm-foot { padding: 16px 26px 22px; }
-.confirm.single .adders, .confirm.single .confirm-body h3, .confirm.single table.rows tr:first-child, .confirm.single tr:not(.msg) > td:first-child, .confirm.single tr:not(.msg) > td:last-child, .confirm.single details > summary { display: none; }
+.confirm.single .row-adders, .confirm.single .confirm-body h3, .confirm.single table.rows tr:first-child, .confirm.single tr:not(.msg) > td:first-child, .confirm.single tr:not(.msg) > td:last-child, .confirm.single details > summary { display: none; }
 .confirm.single table.rows, .confirm.single tr.msg:not([hidden]), .confirm.single tr.msg td { display: block; }
 .confirm.single table.rows tr:not(.msg, :first-child) { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 12px; }
 .confirm.single table.rows td { grid-column: span 2; padding: 0; box-shadow: none; }
