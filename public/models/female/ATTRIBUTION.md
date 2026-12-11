@@ -33,6 +33,13 @@ Her skin is the MakeHuman base mesh (`hm08`) with MakeHuman's young adult female
 
 Her hair (a sculpted bob, `tools/female_hair.py`) and her eyebrows are made by this project's scripts. She is 1.61 m tall.
 
+## Underwear
+
+`underwear.bin` is not anatomy: plain briefs and a bra shown with the skin, and listed under `underwear` in `atlas.json`. Both are made by `tools/underwear.py` (run in Blender) on a smooth membrane over the skin.
+
+- The briefs are "M_Swimming_trunks_03" by Mindfront (Sweden), a MakeHuman community asset, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Source: MakeHuman asset pack "Pants 03", https://static.makehumancommunity.org/assets/assetpacks/pants03.html (`mindfront_male_swimming_trunks_03/m_swimming_trunks_03.obj`). Changes: only the trunks' geometry is used, without the drawstring, textures or material; it is subdivided, scaled to her hips, its front waist raised level with the sides, pressed onto the membrane and given a little thickness.
+- The bra was made for this project: the membrane itself, cut to shape.
+
 ## How the parts are fitted (`tools/female_reskin.py`, Blender)
 
 - Every male part is carried from the male body into her skin by a warp built like a rig. Each body segment (torso, neck, head, thigh, shank, foot, upper arm, forearm, palm, each finger) has an axis between two joints in both bodies; a point keeps its place along and around the axis, and its distance from the axis is rescaled so that muscles, bones and organs fill her skin. The joints of her skin are placed where the ends of the bones belong (the top of the humerus, the femoral head, the gap of the knee), and the head's axis is turned by the angle between the two faces, so his eye sockets and mouth land on hers. What lies within the ribcage belongs to the torso, not to the arm that hangs against it.

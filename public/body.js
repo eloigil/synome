@@ -16,6 +16,7 @@ const COLORS = {
 const PORCELAIN = 0.95;
 // The base the colours are pulled to: warm off-white on the light theme, a mid grey on the dark one.
 const BASE = { light: 0xf8f7f4, dark: 0x8e9197 };
+const CLOTH = { light: 0xd3d5d9, dark: 0x7c7f85 }; // underwear: a plain neutral grey, a step off the skin
 const TINT = { light: 0xf8e9dc, dark: 0x9a918b }; // the date's tint: a peach-white, or a warm grey on the dark theme
 const porcelain = (c, theme = 'light') => new THREE.Color(c).lerp(new THREE.Color(BASE[theme]), PORCELAIN);
 
@@ -30,6 +31,8 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   // under it (tools/male_tuck.py). Female: every male part, fitted to her body (tools/female_reskin.py). The
   // chunks keep the original male positions, which both read.
   const tucked = atlas.tucked && await fetchOk(base + atlas.tucked.url).then((r) => r.arrayBuffer());
+  // Basic underwear (tools/underwear.py): not anatomy, so not in the graph or clickable; shown only with the skin.
+  const underwear = atlas.underwear && await fetchOk(base + atlas.underwear.url).then((r) => r.arrayBuffer());
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -49,12 +52,14 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     for (const [system, color] of Object.entries(COLORS)) materials[system]?.color.copy(porcelain(color, t));
     fallback?.color.copy(porcelain(0x999999, t));
     tint?.color.set(TINT[t]);
+    cloth?.color.set(CLOTH[t]);
   };
   new MutationObserver(() => { recolour(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   const materials = {};
   for (const [system, color] of Object.entries(COLORS)) materials[system] = new THREE.MeshLambertMaterial({ color: porcelain(color, theme()) });
   const fallback = new THREE.MeshLambertMaterial({ color: porcelain(0x999999, theme()) });
+  const cloth = new THREE.MeshLambertMaterial({ color: CLOTH[theme()] });
   const highlight = new THREE.MeshLambertMaterial({ color: 0xf6cf9c, emissive: 0xc77a1c, emissiveIntensity: 0.55 });
   // Drawn over everything, so a selected organ shows through the skin and muscles in front of it.
   const xray = new THREE.MeshBasicMaterial({ color: 0xf0a640, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false });
@@ -86,6 +91,24 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     meshes.set(p.id, mesh);
     box.union(g.boundingBox.clone().applyMatrix4(mesh.matrix));
   }
+
+  const clothes = (atlas.underwear?.parts ?? []).map((p) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(underwear, p.positions, p.vertexCount * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int16Array(underwear, p.normals, p.vertexCount * 3), 3, true));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(underwear, p.indices, p.indexCount), 1));
+    const mesh = new THREE.Mesh(g, cloth);
+    mesh.matrixAutoUpdate = false;
+    scene.add(mesh);
+    return mesh;
+  });
+  const pressed = (atlas.underwear?.pressed ?? []).map((q) => {
+    const at = meshes.get(q.id).geometry.attributes.position;
+    const points = new Uint32Array(underwear, q.indices, q.count);
+    const off = new Float32Array(q.count * 3);
+    points.forEach((v, k) => off.set(at.array.subarray(v * 3, v * 3 + 3), k * 3));
+    return { at, points, off, on: new Float32Array(underwear, q.positions, q.count * 3) };
+  });
 
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
   // Start framed from the top of the head to the hips (the upper 54% of the body, where most organs are), with a
@@ -311,9 +334,22 @@ export async function showBody(container, systemsList, base = '/models/male/', t
   const list = el('div', null, 'list');
   systemsList.append(rail, list);
   for (const p of atlas.parts) counts[p.system] = (counts[p.system] ?? 0) + 1;
-  // Outer to inner, the order you would peel them to reach a part: skin, then the body wall, the vessels and nerves
+  if (clothes.length) counts.underwear = clothes.length;
+  // Underwear shows only while the skin does, and has its own switch too.
+  const dress = () => {
+    const on = !!(toggles.get('underwear')?.checked && toggles.get('integumentary')?.checked);
+    for (const m of clothes) m.visible = on;
+    // Under the briefs the genitals are pressed in to fit (atlas.underwear.pressed): those points have a second place,
+    // used only while the briefs show.
+    for (const q of pressed) {
+      const from = on ? q.on : q.off;
+      q.points.forEach((v, k) => q.at.array.set(from.subarray(k * 3, k * 3 + 3), v * 3));
+      q.at.needsUpdate = true;
+    }
+  };
+  // Outer to inner, the order you would peel them to reach a part: underwear, skin, then the body wall, the vessels and nerves
   // through it, then the organs. A system not named here comes last.
-  const OUTER_TO_INNER = ['integumentary', 'sensory', 'muscular', 'connective', 'skeletal', 'venous', 'arterial', 'lymphatic', 'nervous',
+  const OUTER_TO_INNER = ['underwear', 'integumentary', 'sensory', 'muscular', 'connective', 'skeletal', 'venous', 'arterial', 'lymphatic', 'nervous',
     'respiratory', 'cardiac', 'digestive', 'endocrine', 'urinary', 'reproductive'];
   const depth = (s) => (OUTER_TO_INNER.includes(s) ? OUTER_TO_INNER.indexOf(s) : OUTER_TO_INNER.length);
   for (const system of Object.keys(counts).sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))) {
@@ -326,6 +362,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     toggle.dataset.system = system; // the demo intro shows / hides systems by name
     toggle.addEventListener('change', () => {
       for (const m of meshes.values()) if (m.userData.part.system === system) m.visible = toggle.checked;
+      dress();
       // A hidden layer is fully gone: its see-through tint and selection overlays go with it.
       for (const o of [...overlays, ...tintOverlays]) o.visible = o.userData.of.visible;
       render();
@@ -335,6 +372,7 @@ export async function showBody(container, systemsList, base = '/models/male/', t
     label.append(el('span', system, 'name'), el('span', String(counts[system]), 'count'), toggle);
     list.append(label);
   }
+  dress();
   applyTint();
   if (selection.id) show([selection.id], 'load');
 }

@@ -20,3 +20,13 @@ In the source data some inner structures cross the skin surface (nasal cartilage
 Source OBJ comments mention an older CC BY-SA 2.1 Japan license. The official current database license linked above supersedes that legacy text and permits redistribution and adaptation under CC BY 4.0.
 
 BodyParts3D represents an adult male reference anatomy based on TARO MRI and anatomical illustration refinements. It is not a complete model of every possible human anatomical structure or variation. Synome is not a clinical tool.
+
+## Underwear
+
+`underwear.bin` is not anatomy: plain briefs shown with the skin, and listed under `underwear` in `atlas.json`.
+
+The briefs are "M_Swimming_trunks_03" by Mindfront (Sweden), a MakeHuman community asset, licensed under CC BY 4.0.
+
+- Source: MakeHuman asset pack "Pants 03", https://static.makehumancommunity.org/assets/assetpacks/pants03.html (`mindfront_male_swimming_trunks_03/m_swimming_trunks_03.obj`)
+- License: https://creativecommons.org/licenses/by/4.0/
+- Changes (`tools/underwear.py`, run in Blender): only the trunks' geometry is used, without the drawstring, textures or material; it is subdivided, scaled to this body's hips, its front waist raised level with the sides, and pressed onto a smooth membrane over the skin, then given a little thickness. Over the genitals that membrane stands only 0.4 of the way off the body that they would have it, so under the briefs they are pressed in to fit: `atlas.json` lists, under `underwear.pressed`, the points of the skin and of 54 parts inside it that have a second position in `underwear.bin`, which the app uses only while the briefs show. With the briefs off the anatomy is as in the source.
