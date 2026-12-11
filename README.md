@@ -115,17 +115,16 @@ Requirements: **Node.js 22 or newer** and npm. Tested on **macOS 15 on Apple sil
 ```sh
 git clone <this repo> synome && cd synome
 npm install
-npm run demo:male    # Start with a demo patient.
-npm start            # serves http://127.0.0.1:4747 and opens it in your browser
+npm run demo:male    # recommended: starts on the male demo patient (or demo:female) at http://127.0.0.1:4747
 ```
 
 > **Start with a demo patient.** It is the quickest way to see what Synome does: no API key, no data of your own. An intro opens with the patient's story and a short guided tour; the **Intro** button in the top bar brings it back at any time.
 
+To use your own data instead, run `npm start` and choose **your own profile** (sex and birth date; the graph is built in a few seconds). Set `PORT=…` for another port, `SYNOME_NO_OPEN=1` to not open the browser.
+
 Other commands:
 
 ```sh
-npm run demo:male      # start directly on a copy of the male demo patient
-npm run demo:female    # ... or the female one
 npm test               # the test suite (node --test), no key and no network needed
 npm run build:demo     # rebuild both demo stores from demo/patients.js (no key, no network)
 ```
